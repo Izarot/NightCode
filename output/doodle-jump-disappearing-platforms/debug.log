@@ -1,0 +1,547 @@
+JSON Decode Error after continuation: Invalid control character at: line 4 column 11285 (char 20290)
+
+Raw: {
+  "index.html": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n    <meta charset=\"UTF-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0, user-scalable=no\">\n    <title>Doodle Ascent</title>\n    <link rel=\"icon\" href=\"data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🚀</text></svg>\">\n    <link rel=\"preconnect\" href=\"https://fonts.googleapis.com\">\n    <link rel=\"preconnect\" href=\"https://fonts.gstatic.com\" crossorigin>\n    <link href=\"https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Permanent+Marker&family=Courier+Prime:ital,wght@0,400;0,700;1,400&display=swap\" rel=\"stylesheet\">\n    <link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n    <div id=\"game-container\">\n        <canvas id=\"game-canvas\"></canvas>\n        \n        <!-- UI Overlays -->\n        <div id=\"ui-overlay\" class=\"ui-layer\">\n            <!-- HUD (Playing) -->\n            <div id=\"hud\" class=\"hud hidden\">\n                <div id=\"timer\" class=\"hud-timer\">00:00.00</div>\n                <div id=\"score\" class=\"hud-score\">0</div>\n                <div id=\"high-score-hud\" class=\"hud-high-score\">BEST: 0</div>\n                <button id=\"pause-btn\" class=\"hud-btn\" aria-label=\"Pause\">⏸</button>\n                <button id=\"mute-btn\" class=\"hud-btn\" aria-label=\"Mute\">🔊</button>\n            </div>\n\n            <!-- Menu Screen -->\n            <div id=\"menu-screen\" class=\"screen\">\n                <div class=\"screen-content\">\n                    <h1 class=\"title\">DOODLE ASCENT</h1>\n                    <p class=\"subtitle\">DON'T FALL</p>\n                    <div id=\"menu-high-score\" class=\"menu-high-score\">BEST: 0</div>\n                    <button id=\"start-btn\" class=\"btn btn-primary\">TAP TO JUMP</button>\n                </div>\n            </div>\n\n            <!-- Game Over Screen -->\n            <div id=\"gameover-screen\" class=\"screen hidden\">\n                <div class=\"screen-content\">\n                    <h2 class=\"gameover-title\">GAME OVER</h2>\n                    <div class=\"scores\">\n                        <div class=\"score-box\">\n                            <span class=\"score-label\">SCORE</span>\n                            <span id=\"final-score\" class=\"score-value\">0</span>\n                        </div>\n                        <div class=\"score-box\">\n                            <span class=\"score-label\">BEST</span>\n                            <span id=\"final-high-score\" class=\"score-value\">0</span>\n                        </div>\n                    </div>\n                    <button id=\"retry-btn\" class=\"btn btn-primary\">TRY AGAIN</button>\n                </div>\n            </div>\n\n            <!-- Pause Overlay -->\n            <div id=\"pause-overlay\" class=\"overlay hidden\">\n                <div class=\"pause-content\">\n                    <h3>PAUSED</h3>\n                    <button id=\"resume-btn\" class=\"btn btn-secondary\">RESUME</button>\n                    <button id=\"quit-btn\" class=\"btn btn-secondary\">QUIT</button>\n                </div>\n            </div>\n        </div>\n    </div>\n    <script src=\"main.js\"></script>\n</body>\n</html>",
+  "style.css": ":root {\n    --ink: #1A1A1A;\n    --ink-light: #666;\n    --paper: #F5F1E8;\n    --paper-dark: #E8E0D0;\n    --blue: #4A90E2;\n    --yellow: #FFD166;\n    --red: #EF476F;\n    --pink: #B5838D;\n    --white: #FFFFFF;\n    --shadow: rgba(0,0,0,0.15);\n}\n\n* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }\n\nhtml, body { height: 100%; width: 100%; overflow: hidden; background: var(--paper); font-family: 'Courier Prime', monospace; color: var(--ink); touch-action: none; }\n\n#game-container {\n    width: 100%; height: 100%; position: relative; display: flex; justify-content: center; align-items: center; background: var(--paper);\n}\n\n#game-canvas {\n    width: 100%; height: 100%; max-width: 375px; max-height: 667px; \n    object-fit: contain; \n    background: var(--paper);\n    display: block;\n    /* Prevent scaling blur on some devices */\n    image-rendering: pixelated;\n    image-rendering: crisp-edges;\n}\n\n.ui-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; display: flex; justify-content: center; align-items: flex-start; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }\n.ui-layer > * { pointer-events: auto; }\n\n/* HUD */\n.hud { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; flex-direction: column; padding: 10px 15px; font-family: 'Permanent Marker', cursive; z-index: 10; }\n.hud.hidden { display: none; }\n.hud-top { display: flex; justify-content: space-between; align-items: flex-start; width: 100%; }\n.hud-timer { font-size: 18px; color: var(--ink-light); text-shadow: 1px 1px 0 var(--white); letter-spacing: 1px; }\n.hud-score { flex-grow: 1; text-align: center; font-size: 48px; line-height: 1; color: var(--ink); text-shadow: 2px 2px 0 var(--white), -1px -1px 0 var(--white), 2px -1px 0 var(--white), -1px 2px 0 var(--white); filter: drop-shadow(2px 4px 0 var(--shadow)); }\n.hud-high-score { font-size: 16px; color: var(--ink-light); text-align: right; text-shadow: 1px 1px 0 var(--white); }\n.hud-btn { width: 44px; height: 44px; border-radius: 50%; border: 2px solid var(--ink); background: var(--paper); color: var(--ink); font-size: 20px; font-family: 'Permanent Marker', cursive; cursor: pointer; box-shadow: 2px 2px 0 var(--shadow); transition: transform 0.1s, box-shadow 0.1s; display: flex; align-items: center; justify-content: center; }\n.hud-btn:active { transform: scale(0.92); box-shadow: 1px 1px 0 var(--shadow); }\n.hud-btn.muted { opacity: 0.5; }\n\n/* Screens */\n.screen { position: absolute; top: 0; left: 0; width: 100%; max-width: 375px; height: 100%; max-height: 667px; background: var(--paper); display: flex; justify-content: center; align-items: center; padding: 20px; text-align: center; z-index: 20; }\n.screen.hidden { display: none; }\n.screen-content { width: 100%; max-width: 320px; }\n.title { font-family: 'Caveat', cursive; font-size: 64px; font-weight: 700; color: var(--ink); line-height: 1.1; margin-bottom: 5px; text-shadow: 3px 3px 0 var(--yellow), 4px 4px 0 var(--red); }\n.subtitle { font-family: 'Permanent Marker', cursive; font-size: 24px; color: var(--ink-light); margin-bottom: 30px; letter-spacing: 2px; }\n.menu-high-score { font-family: 'Courier Prime', monospace; font-size: 18px; color: var(--ink-light); margin-bottom: 40px; }\n\n.btn { width: 100%; max-width: 280px; height: 60px; border: 2px solid var(--ink); border-radius: 8px; background: var(--white); color: var(--ink); font-family: 'Permanent Marker', cursive; font-size: 22px; letter-spacing: 1px; cursor: pointer; box-shadow: 4px 4px 0 var(--shadow); transition: transform 0.1s, box-shadow 0.1s, background 0.1s; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }\n.btn:active { transform: scale(0.96); box-shadow: 2px 2px 0 var(--shadow); }\n.btn-primary { background: var(--yellow); border-color: var(--ink); }\n.btn-primary:active { background: #e6bc58; }\n.btn-secondary { background: var(--paper); margin-top: 10px; }\n.btn-secondary:active { background: var(--paper-dark); }\n\n/* Game Over */\n#gameover-screen { background: rgba(245, 241, 232, 0.95); backdrop-filter: blur(2px); }\n.gameover-title { font-family: 'Caveat', cursive; font-size: 56px; font-weight: 700; color: var(--red); margin-bottom: 30px; text-shadow: 2px 2px 0 var(--ink); }\n.scores { display: flex; justify-content: center; gap: 20px; margin-bottom: 40px; flex-wrap: wrap; }\n.score-box { background: var(--white); border: 2px solid var(--ink); border-radius: 8px; padding: 15px 30px; box-shadow: 3px 3px 0 var(--shadow); min-width: 100px; }\n.score-label { display: block; font-family: 'Courier Prime', monospace; font-size: 14px; color: var(--ink-light); margin-bottom: 5px; }\n.score-value { font-family: 'Permanent Marker', cursive; font-size: 36px; color: var(--ink); }\n\n/* Pause Overlay */\n.overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(26, 26, 26, 0.55); backdrop-filter: blur(3px); display: flex; justify-content: center; align-items: center; z-index: 30; }\n.overlay.hidden { display: none; }\n.pause-content { background: var(--paper); border: 3px solid var(--ink); border-radius: 12px; padding: 40px; text-align: center; box-shadow: 6px 6px 0 var(--shadow); min-width: 220px; }\n.pause-content h3 { font-family: 'Caveat', cursive; font-size: 48px; margin-bottom: 20px; color: var(--ink); }\n\n/* Landscape warning (optional) */\n@media (orientation: landscape) and (max-height: 500px) {\n    .title { font-size: 48px; }\n    .btn { height: 50px; font-size: 18px; }\n}",
+  "main.js": "// ==========================================\n// DOODLE ASCENT - Main Game Module\n// ==========================================\n\n// --- Constants & Config ---\nconst CONFIG = {\n    LOGICAL_W: 375,\n    LOGICAL_H: 667,\n    GRAVITY: 0.28,\n    JUMP_IMPULSE: -11.5,\n    MAX_FALL_SPEED: 14,\n    H_ACCEL: 0.55,\n    H_FRICTION: 0.86,\n    MAX_WALK_SPEED: 6.5,\n    PLAYER_W: 34, PLAYER_H: 34,\n    PLAYER_VIS_W: 42, PLAYER_VIS_H: 42,\n    PLATFORM_H: 10,\n    PLATFORM_W_MIN: 50, PLATFORM_W_MAX: 80,\n    V_GAP_MIN: 70, V_GAP_MAX: 110,\n    H_OFFSET_MAX: 95,\n    SPAWN_THRESHOLD: 150,\n    CULL_MARGIN: 200,\n    DISAPPEAR_BASE_CHANCE: 0.35,\n    DISAPPEAR_CHANCE_INC: 0.02, // per 500 pts\n    DISAPPEAR_CHANCE_CAP: 0.70,\n    DISAPPEAR_TIMER: 1.2, // seconds\n    DISAPPEAR_WARN_TIME: 0.4,\n    DISAPPEAR_FADE_TIME: 0.35,\n    CAMERA_LERP: 0.12,\n    CAMERA_TARGET_RATIO: 0.35, // player at 35% from top\n    SCORE_PER_HEIGHT: 10, // 10 pts per 10px = 1pt/px\n    SCORE_PER_LAND: 10,\n    GAP_INC_PER_100: 0.5,\n    GRAVITY_INC_PER_1000: 0.005,\n    GRAVITY_CAP: 0.45,\n    COYOTE_TIME: 0.06, // seconds\n    PARTICLE_POOL_SIZE: 200,\n    MAX_PLATFORMS: 120,\n    FIXED_DT: 1/60,\n    MAX_SUBSTEPS: 4\n};\n\nconst COLORS = {\n    BG: '#F5F1E8',\n    INK: '#1A1A1A',\n    INK_LIGHT: '#666',\n    PLAT_NORMAL_FILL: '#4A90E2',\n    PLAT_NORMAL_STROKE: '#000000',\n    PLAT_VANISH_FILL: '#FFD166',\n    PLAT_VANISH_STROKE: '#EF476F',\n    PLAT_WARN_FILL: '#EF476F',\n    PLAYER_BODY: '#FFFFFF',\n    PLAYER_STROKE: '#000000',\n    PLAYER_ACCENT: '#EF476F',\n    PARTICLE_CRUMBLE: '#B5838D',\n    PARTICLE_DUST: '#FFFFFF',\n    UI_RED: '#EF476F',\n    UI_YELLOW: '#FFD166'\n};\n\n// --- Game State Enum ---\nconst STATE = { MENU: 0, PLAYING: 1, GAMEOVER: 2, PAUSED: 3 };\n\n// ==========================================\n// Utility Classes\n// ==========================================\nclass Vec2 { constructor(x=0,y=0){this.x=x;this.y=y;} set(x,y){this.x=x;this.y=y;return this;} add(v){this.x+=v.x;this.y+=v.y;return this;} scale(s){this.x*=s;this.y*=s;return this;} copy(){return new Vec2(this.x,this.y);} }\n\n// ==========================================\n// Audio System (Web Audio API)\n// ==========================================\nclass AudioSystem {\n    constructor() {\n        this.ctx = null;\n        this.muted = false;\n        this.init();\n    }\n    init() {\n        try { this.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch(e) { console.warn('Web Audio API not supported'); }\n    }\n    resume() { if(this.ctx && this.ctx.state === 'suspended') this.ctx.resume(); }\n    toggleMute() { this.muted = !this.muted; return this.muted; }\n    playTone(freq, dur, type='square', vol=0.1, startTime=0) { if(!this.ctx || this.muted) return; const t = this.ctx.currentTime + startTime; const o = this.ctx.createOscillator(); const g = this.ctx.createGain(); o.type = type; o.frequency.value = freq; g.gain.value = vol; o.connect(g); g.connect(this.ctx.destination); o.start(t); o.stop(t + dur); }\n    playNoise(dur, vol=0.05, startTime=0) { if(!this.ctx || this.muted) return; const t = this.ctx.currentTime + startTime; const bufferSize = this.ctx.sampleRate * dur; const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate); const data = buffer.getChannelData(0); for(let i=0;i<bufferSize;i++) data[i] = Math.random()*2-1; const src = this.ctx.createBufferSource(); src.buffer = buffer; const g = this.ctx.createGain(); g.gain.value = vol; src.connect(g); g.connect(this.ctx.destination); src.start(t); src.stop(t+dur); }\n    // SFX\n    sfxJump() { this.playTone(440, 0.08, 'square', 0.08); this.playTone(880, 0.05, 'square', 0.04, 0.05); }\n    sfxLand() { this.playTone(120, 0.1, 'sine', 0.1); }\n    sfxCollapse() { this.playNoise(0.3, 0.08); this.playTone(200, 0.2, 'sawtooth', 0.05); }\n    sfxGameOver() { this.playTone(220, 0.2, 'square', 0.1); this.playTone(110, 0.3, 'square', 0.1, 0.1); }\n    sfxWarning() { this.playTone(600, 0.05, 'square', 0.05); }\n}\n\n// ==========================================\n// Particle System\n// ==========================================\nclass Particle {\n    constructor() { this.reset(); }\n    reset() { this.active=false; this.x=0; this.y=0; this.vx=0; this.vy=0; this.life=0; this.maxLife=1; this.size=3; this.color=COLORS.PARTICLE_DUST; this.gravity=0; this.alpha=1; }\n    spawn(x,y,vx,vy,life,size,color,gravity=0) { this.active=true; this.x=x; this.y=y; this.vx=vx; this.vy=vy; this.life=life; this.maxLife=life; this.size=size; this.color=color; this.gravity=gravity; this.alpha=1; }\n    update(dt) { if(!this.active) return; this.x += this.vx * dt * 60; this.y += this.vy * dt * 60; this.vy += this.gravity * dt * 60; this.life -= dt; this.alpha = Math.max(0, this.life / this.maxLife); if(this.life <= 0) this.active = false; }\n    draw(ctx, camY) { if(!this.active) return; ctx.save(); ctx.globalAlpha = this.alpha; ctx.fillStyle = this.color; ctx.translate(this.x, this.y - camY); ctx.fillRect(-this.size/2, -this.size/2, this.size, this.size); ctx.restore(); }\n}\n\nclass ParticleSystem {\n    constructor() { this.pool = []; for(let i=0;i<CONFIG.PARTICLE_POOL_SIZE;i++) this.pool.push(new Particle()); }\n    get() { return this.pool.find(p => !p.active) || this.pool[0]; }\n    spawnDust(x, y, count=4) { for(let i=0;i<count;i++){ const p=this.get(); const angle = -Math.PI/2 + (Math.random()-0.5)*0.5; const speed = 2+Math.random()*3; p.spawn(x, y, Math.cos(angle)*speed, Math.sin(angle)*speed, 0.3+Math.random()*0.2, 2+Math.random()*2, COLORS.PARTICLE_DUST, 0); } }\n    spawnCrumble(x, y, w, count=10) { for(let i=0;i<count;i++){ const p=this.get(); const angle = Math.random()*Math.PI*2; const speed = 1+Math.random()*4; p.spawn(x + (Math.random()-0.5)*w, y, Math.cos(angle)*speed, Math.sin(angle)*speed - 2, 0.5+Math.random()*0.3, 3+Math.random()*3, COLORS.PARTICLE_CRUMBLE, CONFIG.GRAVITY*0.5); } }\n    update(dt) { this.pool.forEach(p => p.update(dt)); }\n    draw(ctx, camY) { this.pool.forEach(p => p.draw(ctx, camY)); }\n}\n\n// ==========================================\n// Entities\n// ==========================================\nclass Player {\n    constructor() { this.pos = new Vec2(); this.vel = new Vec2(); this.onGround = false; this.coyoteTimer = 0; this.squashTimer = 0; this.squashDir = 1; // 1=stretch, -1=squash\n    this.rotation = 0; this.width = CONFIG.PLAYER_W; this.height = CONFIG.PLAYER_H; this.visW = CONFIG.PLAYER_VIS_W; this.visH = CONFIG.PLAYER_VIS_H; }\n    reset(x, y) { this.pos.set(x, y); this.vel.set(0,0); this.onGround=false; this.coyoteTimer=0; this.squashTimer=0; this.rotation=0; }\n    getHitbox() { return { x: this.pos.x - this.width/2, y: this.pos.y - this.height/2, w: this.width, h: this.height }; }\n    update(dt, input, platforms, audio) {\n        // Horizontal\n        let targetVx = 0;\n        if(input.left) targetVx -= 1;\n        if(input.right) targetVx += 1;\n        targetVx *= CONFIG.MAX_WALK_SPEED;\n        \n        if(targetVx !== 0) { this.vel.x += (targetVx - this.vel.x) * 0.3; } // Lerp for smoothness\n        else { this.vel.x *= CONFIG.H_FRICTION; }\n        \n        // Clamp\n        if(Math.abs(this.vel.x) > CONFIG.MAX_WALK_SPEED) this.vel.x = Math.sign(this.vel.x) * CONFIG.MAX_WALK_SPEED;\n        if(Math.abs(this.vel.x) < 0.05) this.vel.x = 0;\n        \n        // Screen Wrap\n        this.pos.x += this.vel.x * dt * 60;\n        if(this.pos.x < -this.width/2) this.pos.x = CONFIG.LOGICAL_W + this.width/2;\n        else if(this.pos.x > CONFIG.LOGICAL_W + this.width/2) this.pos.x = -this.width/2;\n        \n        // Vertical\n        this.vel.y += CONFIG.GRAVITY * dt * 60;\n        if(this.vel.y > CONFIG.MAX_FALL_SPEED) this.vel.y = CONFIG.MAX_FALL_SPEED;\n        \n        this.pos.y += this.vel.y * dt * 60;\n        \n        // Coyote Time\n        if(this.onGround) this.coyoteTimer = CONFIG.COYOTE_TIME;\n        else this.coyoteTimer -= dt;\n        \n        // Collision (Only when falling)\n        this.onGround = false;\n        if(this.vel.y >= 0) {\n            const hb = this.getHitbox();\n            for(const plat of platforms) {\n                if(!plat.collidable) continue;\n                // AABB Top collision\n                if(hb.x < plat.x + plat.w && hb.x + hb.w > plat.x &&\n                   hb.y + hb.h >= plat.y && hb.y + hb.h <= plat.y + plat.h + this.vel.y * dt * 60) {\n                    // Land\n                    this.pos.y = plat.y - this.height/2;\n                    this.vel.y = CONFIG.JUMP_IMPULSE;\n                    this.onGround = true;\n                    this.squashTimer = 0.12; // 120ms anim\n                    this.squashDir = -1;\n                    \n                    plat.onLand(this, audio);\n                    audio.sfxLand();\n                    break; // Only land on highest/first valid\n                }\n            }\n        }\n        \n        // Squash Animation\n        if(this.squashTimer > 0) {\n            this.squashTimer -= dt;\n            if(this.squashTimer <= 0) { this.squashDir = 1; this.squashTimer = 0.08; } // Stretch back\n        }\n        \n        // Rotation based on velocity\n        this.rotation = Math.max(-0.17, Math.min(0.17, this.vel.x * 0.025)); // ~10 deg\n    }\n    draw(ctx) {\n        ctx.save();\n        ctx.translate(this.pos.x, this.pos.y);\n        ctx.rotate(this.rotation);\n        \n        const s = this.squashTimer > 0 ? (this.squashDir < 0 ? 0.75 : 1.15) : 1.0;\n        ctx.scale(1, s);\n        \n        // Body (Rounded rect-ish doodle)\n        const hw = this.visW/2, hh = this.visH/2;\n        ctx.fillStyle = COLORS.PLAYER_BODY;\n        ctx.strokeStyle = COLORS.PLAYER_STROKE;\n        ctx.lineWidth = 2.5;\n        ctx.lineJoin = 'round';\n        \n        ctx.beginPath();\n        // Simple doodle shape: round body, little legs/ears\n        ctx.roundRect(-hw, -hh, this.visW, this.visH, 8);\n        ctx.fill(); ctx.stroke();\n        \n        // Eyes\n        ctx.fillStyle = COLORS.PLAYER_STROKE;\n        const eyeY = -hh * 0.2;\n        ctx.beginPath(); ctx.arc(-hw*0.3, eyeY, 3, 0, Math.PI*2); ctx.fill();\n        ctx.beginPath(); ctx.arc(hw*0.3, eyeY, 3, 0, Math.PI*2); ctx.fill();\n        \n        // Blush / Accent\n        ctx.fillStyle = COLORS.PLAYER_ACCENT;\n        ctx.beginPath(); ctx.arc(-hw*0.4, eyeY+4, 4, 0, Math.PI*2); ctx.fill();\n        ctx.beginPath(); ctx.arc(hw*0.4, eyeY+4, 4, 0, Math.PI*2); ctx.fill();\n        \n        // Scarf / accent line\n        ctx.strokeStyle = COLORS.PLAYER_ACCENT;\n        ctx.lineWidth = 3;\n        ctx.lineCap = 'round';\n        ctx.beginPath(); ctx.moveTo(-hw*0.5, hh*0.2); ctx.lineTo(hw*0.5, hh*0.2); ctx.stroke();\n        \n        ctx.restore();\n    }\n}\n\nclass Platform {\n    constructor(x, y, w, type) {\n        this.x = x; this.y = y; this.w = w; this.h = CONFIG.PLATFORM_H;\n        this.type = type; // 'normal' or 'vanish'\n        this.collidable = true;\n        this.alpha = 1.0;\n        this.timer = 0;\n        this.triggered = false;\n        this.warning = false;\n        this.collapsing = false;\n        this.landed = false; // For scoring unique lands\n        this.dashedOffset = Math.random() * 10;
+ }
+    onLand(player, audio) {
+        if(this.type === 'vanish' && !this.triggered) {
+            this.triggered = true;
+            this.timer = CONFIG.DISAPPEAR_TIMER;
+            this.warning = false;
+            audio.sfxWarning();
+        }
+        if(!this.landed) {
+            this.landed = true;
+            // Score handled in Game class
+        }
+    }
+    update(dt) {
+        if(this.type === 'vanish' && this.triggered && !this.collapsing) {
+            this.timer -= dt;
+            if(this.timer <= CONFIG.DISAPPEAR_WARN_TIME && !this.warning) {
+                this.warning = true;
+            }
+            if(this.timer <= 0) {
+                this.collapsing = true;
+                this.collapseTimer = CONFIG.DISAPPEAR_FADE_TIME;
+                this.collidable = false;
+            }
+        }
+        if(this.collapsing) {
+            this.collapseTimer -= dt;
+            this.alpha = Math.max(0, this.collapseTimer / CONFIG.DISAPPEAR_FADE_TIME);
+            if(this.collapseTimer <= 0) {
+                this.alpha = 0;
+                this.markedForDeletion = true;
+            }
+        }
+        this.dashedOffset -= dt * 60 * 2;
+    }
+    draw(ctx) {
+        if(this.alpha <= 0) return;
+        ctx.save();
+        ctx.globalAlpha = this.alpha;
+        ctx.translate(this.x, this.y);
+        
+        const hw = this.w / 2;
+        const hh = this.h / 2;
+        
+        if(this.type === 'normal') {
+            // Solid blue platform with sketchy lines
+            ctx.fillStyle = COLORS.PLAT_NORMAL_FILL;
+            ctx.strokeStyle = COLORS.PLAT_NORMAL_STROKE;
+            ctx.lineWidth = 2;
+            ctx.lineJoin = 'round';
+            ctx.beginPath();
+            ctx.roundRect(-hw, -hh, this.w, this.h, 3);
+            ctx.fill();
+            ctx.stroke();
+            
+            // Sketchy crosshatch
+            ctx.strokeStyle = 'rgba(0,0,0,0.15)';
+            ctx.lineWidth = 1;
+            ctx.setLineDash([4, 4]);
+            ctx.lineDashOffset = this.dashedOffset;
+            ctx.beginPath();
+            for(let i = -hw; i < hw; i += 8) {
+                ctx.moveTo(i, -hh);
+                ctx.lineTo(i, hh);
+            }
+            ctx.stroke();
+            ctx.setLineDash([]);
+        } else {
+            // Vanishing platform - yellow/red warning
+            const isWarn = this.warning && Math.floor(Date.now() / 100) % 2 === 0;
+            ctx.fillStyle = isWarn ? COLORS.PLAT_WARN_FILL : COLORS.PLAT_VANISH_FILL;
+            ctx.strokeStyle = COLORS.PLAT_VANISH_STROKE;
+            ctx.lineWidth = 2.5;
+            ctx.lineJoin = 'round';
+            ctx.beginPath();
+            ctx.roundRect(-hw, -hh, this.w, this.h, 3);
+            ctx.fill();
+            ctx.stroke();
+            
+            // Crack pattern when warning
+            if(this.warning) {
+                ctx.strokeStyle = COLORS.PLAT_VANISH_STROKE;
+                ctx.lineWidth = 1.5;
+                ctx.setLineDash([3, 3]);
+                ctx.lineDashOffset = this.dashedOffset;
+                ctx.beginPath();
+                ctx.moveTo(-hw * 0.8, -hh);
+                ctx.lineTo(hw * 0.5, hh);
+                ctx.moveTo(-hw * 0.2, -hh);
+                ctx.lineTo(hw * 0.9, hh);
+                ctx.stroke();
+                ctx.setLineDash([]);
+            }
+            
+            // Timer bar
+            if(this.triggered && !this.collapsing) {
+                const pct = this.timer / CONFIG.DISAPPEAR_TIMER;
+                ctx.fillStyle = COLORS.PLAT_VANISH_STROKE;
+                ctx.fillRect(-hw, -hh - 4, this.w * pct, 3);
+            }
+            
+            // Collapse fade
+            if(this.collapsing) {
+                ctx.fillStyle = 'rgba(255,255,255,0.3)';
+                ctx.fillRect(-hw, -hh, this.w, this.h);
+            }
+        }
+        ctx.restore();
+    }
+    getHitbox() { return { x: this.x - this.w/2, y: this.y - this.h/2, w: this.w, h: this.h }; }
+}
+
+// ==========================================
+// Background Doodles (Static decoration)
+// ==========================================
+class BackgroundDoodles {
+    constructor() {
+        this.doodles = [];
+        this.generate();
+    }
+    generate() {
+        this.doodles = [];
+        const types = ['cloud', 'bird', 'star', 'paperplane'];
+        for(let i = 0; i < 30; i++) {
+            const type = types[Math.floor(Math.random() * types.length)];
+            this.doodles.push({
+                x: Math.random() * CONFIG.LOGICAL_W,
+                y: Math.random() * CONFIG.LOGICAL_H * 3, // Tall world
+                type: type,
+                speed: 0.02 + Math.random() * 0.05,
+                phase: Math.random() * Math.PI * 2,
+                size: 0.5 + Math.random() * 1.5,
+                opacity: 0.15 + Math.random() * 0.2
+            });
+        }
+    }
+    update(dt, camY) {
+        // Parallax: doodles move slower than camera
+        this.doodles.forEach(d => {
+            d.y += d.speed * dt * 60 * 10; // Very slow drift down
+            // Wrap around
+            if(d.y - camY > CONFIG.LOGICAL_H + 100) {
+                d.y = camY - 100;
+                d.x = Math.random() * CONFIG.LOGICAL_W;
+            }
+        });
+    }
+    draw(ctx, camY) {
+        ctx.save();
+        ctx.globalAlpha = 0.6;
+        this.doodles.forEach(d => {
+            ctx.globalAlpha = d.opacity;
+            ctx.translate(d.x, d.y - camY * 0.3); // Parallax factor
+            ctx.scale(d.size, d.size);
+            
+            ctx.strokeStyle = COLORS.INK_LIGHT;
+            ctx.lineWidth = 1.5;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            
+            switch(d.type) {
+                case 'cloud':
+                    ctx.beginPath();
+                    ctx.arc(0, 0, 15, 0, Math.PI*2);
+                    ctx.arc(15, -5, 12, 0, Math.PI*2);
+                    ctx.arc(-15, -5, 10, 0, Math.PI*2);
+                    ctx.stroke();
+                    break;
+                case 'bird':
+                    ctx.beginPath();
+                    ctx.moveTo(-10, 0);
+                    ctx.quadraticCurveTo(-5, -8, 0, 0);
+                    ctx.quadraticCurveTo(5, -8, 10, 0);
+                    ctx.stroke();
+                    break;
+                case 'star':
+                    ctx.beginPath();
+                    for(let i=0;i<5;i++) {
+                        const a = i * Math.PI * 2 / 5 - Math.PI/2;
+                        ctx.lineTo(Math.cos(a)*8, Math.sin(a)*8);
+                        const a2 = a + Math.PI/5;
+                        ctx.lineTo(Math.cos(a2)*3, Math.sin(a2)*3);
+                    }
+                    ctx.closePath();
+                    ctx.stroke();
+                    break;
+                case 'paperplane':
+                    ctx.beginPath();
+                    ctx.moveTo(0, 0);
+                    ctx.lineTo(-12, -6);
+                    ctx.lineTo(-12, 6);
+                    ctx.closePath();
+                    ctx.stroke();
+                    ctx.beginPath();
+                    ctx.moveTo(0,0);
+                    ctx.lineTo(15, 0);
+                    ctx.stroke();
+                    break;
+            }
+            ctx.setTransform(1,0,0,1,0,0); // Reset transform for next
+        });
+        ctx.restore();
+    }
+}
+
+// ==========================================
+// Main Game Class
+// ==========================================
+class Game {
+    constructor() {
+        this.canvas = document.getElementById('game-canvas');
+        this.ctx = this.canvas.getContext('2d');
+        this.state = STATE.MENU;
+        this.score = 0;
+        this.highScore = parseInt(localStorage.getItem('doodleAscentHS')) || 0;
+        this.time = 0;
+        this.input = { left: false, right: false, jump: false };
+        this.lastTime = 0;
+        this.accumulator = 0;
+        
+        this.player = new Player();
+        this.platforms = [];
+        this.particles = new ParticleSystem();
+        this.bgDoodles = new BackgroundDoodles();
+        this.audio = new AudioSystem();
+        this.cameraY = 0;
+        this.targetCameraY = 0;
+        
+        this.initCanvas();
+        this.bindEvents();
+        this.updateUI();
+        requestAnimationFrame(this.loop.bind(this));
+    }
+    
+    initCanvas() {
+        const resize = () => {
+            const container = document.getElementById('game-container');
+            const rect = container.getBoundingClientRect();
+            const dpr = window.devicePixelRatio || 1;
+            this.canvas.width = CONFIG.LOGICAL_W * dpr;
+            this.canvas.height = CONFIG.LOGICAL_H * dpr;
+            this.canvas.style.width = rect.width + 'px';
+            this.canvas.style.height = rect.height + 'px';
+            this.ctx.scale(dpr, dpr);
+        };
+        resize();
+        window.addEventListener('resize', resize);
+    }
+    
+    bindEvents() {
+        // Keyboard
+        window.addEventListener('keydown', e => {
+            if(e.code === 'ArrowLeft' || e.code === 'KeyA') this.input.left = true;
+            if(e.code === 'ArrowRight' || e.code === 'KeyD') this.input.right = true;
+            if(e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') { this.input.jump = true; e.preventDefault(); }
+            if(e.code === 'Escape' || e.code === 'KeyP') this.togglePause();
+            if(e.code === 'KeyM') this.toggleMute();
+        });
+        window.addEventListener('keyup', e => {
+            if(e.code === 'ArrowLeft' || e.code === 'KeyA') this.input.left = false;
+            if(e.code === 'ArrowRight' || e.code === 'KeyD') this.input.right = false;
+            if(e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') this.input.jump = false;
+        });
+        
+        // Touch
+        this.canvas.addEventListener('touchstart', e => this.handleTouch(e), { passive: false });
+        this.canvas.addEventListener('touchmove', e => this.handleTouch(e), { passive: false });
+        this.canvas.addEventListener('touchend', e => this.handleTouchEnd(e), { passive: false });
+        
+        // Buttons
+        document.getElementById('start-btn').addEventListener('click', () => this.startGame());
+        document.getElementById('retry-btn').addEventListener('click', () => this.startGame());
+        document.getElementById('pause-btn').addEventListener('click', () => this.togglePause());
+        document.getElementById('resume-btn').addEventListener('click', () => this.togglePause());
+        document.getElementById('quit-btn').addEventListener('click', () => this.goToMenu());
+        document.getElementById('mute-btn').addEventListener('click', () => this.toggleMute());
+        
+        // Prevent context menu
+        this.canvas.addEventListener('contextmenu', e => e.preventDefault());
+    }
+    
+    handleTouch(e) {
+        e.preventDefault();
+        const rect = this.canvas.getBoundingClientRect();
+        const touches = e.touches.length ? e.touches : e.changedTouches;
+        this.input.left = false;
+        this.input.right = false;
+        for(let t of touches) {
+            const x = (t.clientX - rect.left) / rect.width * CONFIG.LOGICAL_W;
+            if(x < CONFIG.LOGICAL_W / 2) this.input.left = true;
+            else this.input.right = true;
+        }
+    }
+    handleTouchEnd(e) {
+        e.preventDefault();
+        if(e.touches.length === 0) {
+            this.input.left = false;
+            this.input.right = false;
+        } else {
+            this.handleTouch(e);
+        }
+    }
+    
+    togglePause() {
+        if(this.state === STATE.PLAYING) {
+            this.setState(STATE.PAUSED);
+        } else if(this.state === STATE.PAUSED) {
+            this.setState(STATE.PLAYING);
+        }
+    }
+    toggleMute() {
+        const muted = this.audio.toggleMute();
+        document.getElementById('mute-btn').textContent = muted ? '🔇' : '🔊';
+        document.getElementById('mute-btn').classList.toggle('muted', muted);
+    }
+    
+    setState(newState) {
+        this.state = newState;
+        const hud = document.getElementById('hud');
+        const menu = document.getElementById('menu-screen');
+        const go = document.getElementById('gameover-screen');
+        const pause = document.getElementById('pause-overlay');
+        
+        hud.classList.toggle('hidden', newState !== STATE.PLAYING);
+        menu.classList.toggle('hidden', newState !== STATE.MENU);
+        go.classList.toggle('hidden', newState !== STATE.GAMEOVER);
+        pause.classList.toggle('hidden', newState !== STATE.PAUSED);
+        
+        if(newState === STATE.PLAYING) this.audio.resume();
+    }
+    
+    startGame() {
+        this.score = 0;
+        this.time = 0;
+        this.platforms = [];
+        this.particles = new ParticleSystem();
+        this.bgDoodles = new BackgroundDoodles();
+        this.cameraY = 0;
+        this.targetCameraY = 0;
+        
+        // Initial platforms
+        const startY = CONFIG.LOGICAL_H - 100;
+        this.platforms.push(new Platform(CONFIG.LOGICAL_W/2, startY, 100, 'normal'));
+        this.generatePlatformsUpTo(startY);
+        
+        this.player.reset(CONFIG.LOGICAL_W/2, startY - 50);
+        this.setState(STATE.PLAYING);
+        this.updateUI();
+    }
+    
+    generatePlatformsUpTo(topY) {
+        let highestY = topY;
+        this.platforms.forEach(p => { if(p.y < highestY) highestY = p.y; });
+        
+        while(highestY > this.cameraY - CONFIG.SPAWN_THRESHOLD && this.platforms.length < CONFIG.MAX_PLATFORMS) {
+            const gap = CONFIG.V_GAP_MIN + Math.random() * (CONFIG.V_GAP_MAX - CONFIG.V_GAP_MIN);
+            const newY = highestY - gap;
+            
+            // Horizontal offset from previous platform
+            let lastX = CONFIG.LOGICAL_W / 2;
+            const lastPlat = this.platforms.find(p => p.y === highestY);
+            if(lastPlat) lastX = lastPlat.x;
+            
+            const maxOffset = CONFIG.H_OFFSET_MAX + (this.score / 1000) * 10;
+            const offset = (Math.random() - 0.5) * 2 * Math.min(maxOffset, CONFIG.LOGICAL_W * 0.45);
+            let newX = lastX + offset;
+            
+            // Clamp to screen with margin
+            const margin = 30;
+            newX = Math.max(margin, Math.min(CONFIG.LOGICAL_W - margin, newX));
+            
+            const w = CONFIG.PLATFORM_W_MIN + Math.random() * (CONFIG.PLATFORM_W_MAX - CONFIG.PLATFORM_W_MIN);
+            const vanishChance = Math.min(CONFIG.DISAPPEAR_BASE_CHANCE + (this.score / 500) * CONFIG.DISAPPEAR_CHANCE_INC, CONFIG.DISAPPEAR_CHANCE_CAP);
+            const type = Math.random() < vanishChance ? 'vanish' : 'normal';
+            
+            this.platforms.push(new Platform(newX, newY, w, type));
+            highestY = newY;
+        }
+    }
+    
+    cullPlatforms() {
+        const limit = this.cameraY + CONFIG.LOGICAL_H + CONFIG.CULL_MARGIN;
+        this.platforms = this.platforms.filter(p => {
+            if(p.markedForDeletion) return false;
+            if(p.y > limit) return false;
+            return true;
+        });
+    }
+    
+    updateDifficulty() {
+        // Increase gravity slightly over time
+        const gravityInc = Math.floor(this.score / 1000) * CONFIG.GRAVITY_INC_PER_1000;
+        CONFIG.GRAVITY = Math.min(0.28 + gravityInc, CONFIG.GRAVITY_CAP);
+        
+        // Increase vertical gap slightly
+        // (Handled in generatePlatformsUpTo via score)
+    }
+    
+    loop(timestamp) {
+        const dt = Math.min((timestamp - this.lastTime) / 1000, 0.1); // Cap at 100ms
+        this.lastTime = timestamp;
+        
+        if(this.state === STATE.PLAYING) {
+            this.accumulator += dt;
+            while(this.accumulator >= CONFIG.FIXED_DT && this.state === STATE.PLAYING) {
+                this.fixedUpdate(CONFIG.FIXED_DT);
+                this.accumulator -= CONFIG.FIXED_DT;
+            }
+            this.render();
+        } else if(this.state === STATE.MENU || this.state === STATE.GAMEOVER || this.state === STATE.PAUSED) {
+            this.render(); // Still render background
+        }
+        
+        requestAnimationFrame(this.loop.bind(this));
+    }
+    
+    fixedUpdate(dt) {
+        this.time += dt;
+        this.updateDifficulty();
+        
+        // Player
+        const prevY = this.player.pos.y;
+        this.player.update(dt, this.input, this.platforms, this.audio);
+        
+        // Camera follows player (target ratio from top)
+        this.targetCameraY = this.player.pos.y - CONFIG.LOGICAL_H * CONFIG.CAMERA_TARGET_RATIO;
+        this.cameraY += (this.targetCameraY - this.cameraY) * CONFIG.CAMERA_LERP * 60 * dt;
+        if(this.cameraY < 0) this.cameraY = 0;
+        
+        // Score based on height climbed
+        const heightClimbed = prevY - this.player.pos.y;
+        if(heightClimbed > 0) {
+            this.score += Math.floor(heightClimbed * CONFIG.SCORE_PER_HEIGHT / 10); // 1pt per pixel roughly
+            this.updateUI();
+        }
+        
+        // Generate new platforms above
+        this.generatePlatformsUpTo(this.cameraY - CONFIG.SPAWN_THRESHOLD);
+        
+        // Cull old platforms
+        this.cullPlatforms();
+        
+        // Particles
+        this.particles.update(dt);
+        this.bgDoodles.update(dt, this.cameraY);
+        
+        // Game Over check
+        if(this.player.pos.y > this.cameraY + CONFIG.LOGICAL_H + 50) {
+            this.gameOver();
+        }
+    }
+    
+    gameOver() {
+        this.setState(STATE.GAMEOVER);
+        if(this.score > this.highScore) {
+            this.highScore = this.score;
+            localStorage.setItem('doodleAscentHS', this.highScore);
+        }
+        document.getElementById('final-score').textContent = this.score;
+        document.getElementById('final-high-score').textContent = this.highScore;
+        this.audio.sfxGameOver();
+        this.updateUI();
+    }
+    
+    goToMenu() {
+        this.setState(STATE.MENU);
+        this.updateUI();
+    }
+    
+    updateUI() {
+        document.getElementById('score').textContent = this.score;
+        document.getElementById('high-score-hud').textContent = 'BEST: ' + this.highScore;
+        document.getElementById('menu-high-score').textContent = 'BEST: ' + this.highScore;
+        
+        // Timer
+        const mins = Math.floor(this.time / 60);
+        const secs = Math.floor(this.time % 60);
+        const ms = Math.floor((this.time * 100) % 100);
+        document.getElementById('timer').textContent = 
+            `${mins.toString().padStart(2,'0')}:${secs.toString().padStart(2,'0')}.${ms.toString().padStart(2,'0')}`;
+    }
+    
+    render() {
+        const ctx = this.ctx;
+        ctx.clearRect(0, 0, CONFIG.LOGICAL_W, CONFIG.LOGICAL_H);
+        
+        // Background
+        ctx.fillStyle = COLORS.BG;
+        ctx.fillRect(0, 0, CONFIG.LOGICAL_W, CONFIG.LOGICAL_H);
+        
+        // Paper texture lines
+        ctx.strokeStyle = 'rgba(0,0,0,0.03)';
+        ctx.lineWidth = 1;
+        for(let y = -this.cameraY % 20; y < CONFIG.LOGICAL_H; y += 20) {
+            ctx.beginPath();
+            ctx.moveTo(0, y);
+            ctx.lineTo(CONFIG.LOGICAL_W, y);
+            ctx.stroke();
+        }
+        
+        // Background doodles
+        this.bgDoodles.draw(ctx, this.cameraY);
+        
+        // Platforms
+        this.platforms.forEach(p => {
+            ctx.save();
+            ctx.translate(0, -this.cameraY);
+            p.draw(ctx);
+            ctx.restore();
+        });
+        
+        // Particles
+        this.particles.draw(ctx, this.cameraY);
+        
+        // Player
+        ctx.save();
+        ctx.translate(0, -this.cameraY);
+        this.player.draw(ctx);
+        ctx.restore();
+        
+        // Debug: Camera target line
+        // ctx.strokeStyle = 'red'; ctx.beginPath(); ctx.moveTo(0, this.targetCameraY - this.cameraY); ctx.lineTo(CONFIG.LOGICAL_W, this.targetCameraY - this.cameraY); ctx.stroke();
+    }
+}
+
+// ==========================================
+// Start Game
+// ==========================================
+window.addEventListener('load', () => {
+    new Game();
+});
+
+// Service Worker Registration for PWA
+if('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+        navigator.serviceWorker.register('sw.js').catch(() => {});
+    });
+}
+",
+  "sw.js": "const CACHE_NAME = 'doodle-ascent-v1';\nconst urlsToCache = [\n    './',\n    './index.html',\n    './style.css',\n    './main.js',\n    'https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Permanent+Marker&family=Courier+Prime:ital,wght@0,400;0,700;1,400&display=swap',\n    'https://fonts.gstatic.com/s/caveat/v12/Wnz7HAno9cj0TG96Y0Kgtcc.woff2',\n    'https://fonts.gstatic.com/s/permanentmarker/v12/Fu8_vHO2ErmRjD1tGibk5EuUfC3Z.woff2',\n    'https://fonts.gstatic.com/s/courierprime/v13/9_o_RONsHfqkviDQ_q1Kj7rXGw.woff2'\n];\n\nself.addEventListener('install', event => {\n    event.waitUntil(\n        caches.open(CACHE_NAME)\n            .then(cache => cache.addAll(urlsToCache))\n            .then(() => self.skipWaiting())\n    );\n});\n\nself.addEventListener('activate', event => {\n    event.waitUntil(\n        caches.keys().then(cacheNames => {\n            return Promise.all(\n                cacheNames.map(cacheName => {\n                    if(cacheName !== CACHE_NAME) return caches.delete(cacheName);\n                })\n            );\n        }).then(() => self.clients.claim())\n    );\n});\n\nself.addEventListener('fetch', event => {\n    event.respondWith(\n        caches.match(event.request)\n            .then(response => response || fetch(event.request))\n    );\n});"
+}
