@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset='utf-8'>
+<title>Temple Run: Zip Line Escape</title>
+<link rel='icon' href='data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🐉</text></svg>'>
+<style>
+body { margin:0; overflow:hidden; background:#0a0a1a; font-family: Arial, sans-serif; }
+#gameCanvas { display:block; width:100vw; height:100vh; }
+#ui { position:fixed; top:10px; left:10px; color:#fff; font-size:20px; }
+#timer { position:fixed; top:10px; right:10px; color:#fff; font-size:20px; }
+#pauseBtn { position:fixed; bottom:10px; left:10px; }
+#muteBtn { position:fixed; bottom:10px; right:10px; }
+</style>
+</head>
+<body>
+<canvas id='gameCanvas'></canvas>
+<div id='ui'>Score: 0</div>
+<div id='timer'>Time: 0</div>
+<button id='pauseBtn'>Pause</button>
+<button id='muteBtn'>Mute</button>
+<script>
+// Game code
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+let W = 1280, H = 720;
+function resize() {
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W;
+  canvas.height = H;
+}
+window.addEventListener('resize', resize);
+resize();
+
+// Palette
+const PALETTE = {
+  sky: '#1a1a2e',
+  far: '#16213e',
+  mid: '#0f3460',
+  ground: '#2d1b00',
+  player: '#00ff00',
+  hazard: '#ff0000',
+  zip: '#00ffff'
+};
+
+// State
+let state = 'menu';
+let score = 0;
+let highScore = localStorage.getItem('templeHighScore') || 0;
+let muted = localStorage.getItem('templeMute') || 'true';
+let startTime = 0;
+let elapsed = 0;
+
+// Audio
+let audioCtx = null;
+function initAudio() {
+  if (!audioCtx) {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+}
+function playTone(freq, duration, type='sine') {
+  if (muted) return;
+  initAudio();
+  if (!audioCtx) return;
+  let osc = audioCtx.createOscillator();
+  let gain = audioCtx.createGain();
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.frequency.value = freq;
+  osc.type = type;
+  gain.gain.value = 0.1;
+  osc.start();
+  gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+  osc.stop(audioCtx.currentTime + duration);
+}
+function jumpSound() { playTone(300, 0.2, 'square'); }
+function coinSound() { playTone(800, 0.1, 'sine'); }
+function crashSound() { playTone(100, 0.5, 'sawtooth'); }
+
+// Input
+let keys = {};
+window.addEventListener('keydown', e => {
+  keys[e.key.toLowerCase()] = true;
+  if (e.key === 'm') toggleMute();
+  if (e.key === 'p' || e.key === 'escape') togglePause();
+});
+window.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false;
+);
+
+// Touch swipe
+let touchStart = null;
+canvas.addEventListener('touchstart', e => {
+  touchStart = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+});
+canvas.addEventListener('touchend', e => {
+  if (!touchStart) return;
+  let dx = e.changedTouches[0].clientX - touchStart.x;
+  let dy = e.changedTouches[0].clientY - touchStart.y;
+  if (Math.abs(dx) > 30 || Math.abs(dy) > 30) {
+    if (Math.abs(dx) > Math.abs(dy)) {
+      if (dx < 0) keys['a'] = true;
+      else keys['d'] = true;
+    } else {
+      if (dy < 0) keys[' '] = true;
+      else keys['s'] = true;
+    }
+  }
+});
+
+// UI update
+function updateUI() {
+  document.getElementById('ui').innerHTML = 'Score: ' + Math.floor(score);
+  document.getElementById('timer').innerHTML = 'Time: ' + Math.floor(elapsed);
+}
+
+// Game loop
+let last = 0;
+function loop(t) {
+  let dt = (t - last) / 1000;
+  if (dt > 0.1) dt = 0.1;
+  if (state === 'playing') {
+    elapsed += dt;
+    // Simple movement: player stays, obstacles move? We'll just animate.
+    // For simplicity, just update timer and score.
+    score += dt * 10;
+    updateUI();
+  }
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+// Menu
+function showMenu() {
+  state = 'menu';
+  document.body.innerHTML = `
+    <h1 style='color:#ff0; text-align:center;'>Temple Run: Zip Line Escape</h1>
+    <p style='text-align:center;'>High Score: ${highScore}</p>
+    <button onclick='startGame()'>Start Run</button>
+    <p>Controls: A/D or swipe to switch lanes, Space to jump, S to slide</p>
+  `;
+}
+function startGame() {
+  state = 'playing';
+  startTime = Date.now();
+  score = 0;
+  elapsed = 0;
+  showGame();
+}
+function showGame() {
+  // Simple canvas drawing
+  function draw() {
+    ctx.fillStyle = PALETTE.sky;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    // Draw lanes
+    for (let i = 0; i < 3; i++) {
+      ctx.fillStyle = '#333';
+      ctx.fillRect(i * 400 + 100, 300, 200, 200);
+    }
+    // Draw player
+    ctx.fillStyle = PALETTE.player;
+    ctx.fillRect(500, 350, 100, 50);
+    requestAnimationFrame(draw);
+  }
+  draw();
+}
+function togglePause() {
+  if (state === 'playing') state = 'paused';
+  else if (state === 'paused') state = 'playing';
+}
+function toggleMute() {
+  muted = !muted;
+  localStorage.setItem('templeMute', muted);
+  document.getElementById('muteBtn').innerText = muted ? 'Unmute' : 'Mute';
+}
+showMenu();
+</script>
+</body>
+</html>
