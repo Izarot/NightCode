@@ -1,0 +1,452 @@
+JSON Decode Error after continuation: Invalid \uXXXX escape: line 3 column 16492 (char 20239)
+
+Raw: {
+  "index.html": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"UTF-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0, user-scalable=no\">\n  <title>Snowman Tower Defense</title>\n  <link rel=\"icon\" href=\"data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⛄</text></svg>\">\n  <style>\n    * { margin: 0; padding: 0; box-sizing: border-box; }\n    body { background: #1a1a2e; overflow: hidden; font-family: 'Segoe UI', sans-serif; touch-action: none; }\n    #gameCanvas { display: block; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); image-rendering: pixelated; image-rendering: crisp-edges; }\n    #uiLayer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }\n    .ui-panel { position: absolute; background: rgba(20, 20, 40, 0.9); border: 2px solid #00d4ff; border-radius: 8px; padding: 10px; color: #fff; font-size: 14px; pointer-events: auto; backdrop-filter: blur(5px); }\n    #resourceBar { top: 10px; left: 10px; }\n    #waveTimer { top: 10px; left: 50%; transform: translateX(-50%); text-align: center; }\n    #speedrunTimer { top: 10px; right: 10px; font-family: monospace; }\n    #towerInfo { bottom: 10px; left: 10px; display: none; }\n    #pauseBtn { top: 10px; right: 10px; padding: 8px 12px; cursor: pointer; }\n    #pauseMenu { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: rgba(10, 10, 30, 0.95); border: 3px solid #00d4ff; border-radius: 16px; padding: 30px; text-align: center; display: none; z-index: 100; pointer-events: auto; }\n    #pauseMenu button { display: block; margin: 10px auto; padding: 12px 24px; background: linear-gradient(135deg, #00d4ff, #0099cc); border: none; border-radius: 6px; color: #fff; font-size: 16px; cursor: pointer; transition: transform 0.1s; }\n    #pauseMenu button:active { transform: scale(0.95); }\n    #joystickArea { position: absolute; bottom: 20px; left: 20px; width: 120px; height: 120px; display: none; }\n    #shootBtn { position: absolute; bottom: 20px; right: 20px; width: 80px; height: 80px; background: rgba(0, 212, 255, 0.3); border: 2px solid #00d4ff; border-radius: 50%; display: none; align-items: center; justify-content: center; font-size: 30px; color: #00d4ff; }\n    .wave-pulse { animation: pulse 0.5s infinite; }\n    @keyframes pulse { 0%, 100% { color: #ff4444; } 50% { color: #ffaa00; } }\n    @media (pointer: coarse) { #joystickArea, #shootBtn { display: flex; } }\n  </style>\n</head>\n<body>\n  <canvas id=\"gameCanvas\"></canvas>\n  <div id=\"uiLayer\">\n    <div id=\"resourceBar\" class=\"ui-panel\">❄ <span id=\"snowflakes\">100</span></div>\n    <div id=\"waveTimer\" class=\"ui-panel\">Wave: <span id=\"waveNum\">1</span> / <span id=\"totalWaves\">10</span><br>Next: <span id=\"waveCountdown\">10</span>s</div>\n    <div id=\"speedrunTimer\" class=\"ui-panel\">⏱ <span id=\"timerDisplay\">00:00.00</span></div>\n    <div id=\"pauseBtn\" class=\"ui-panel\" onclick=\"togglePause()\">⏸</div>\n    <div id=\"towerInfo\" class=\"ui-panel\"><div id=\"towerDetails\"></div><button onclick=\"upgradeTower()\" id=\"upgradeBtn\">Upgrade</button><button onclick=\"sellTower()\" style=\"margin-top:5px;background:#ff4444;\">Sell (60%)</button></div>\n    <div id=\"pauseMenu\"><h2 style=\"color:#00d4ff;margin-bottom:20px;\">PAUSED</h2><button onclick=\"resumeGame()\">Resume</button><button onclick=\"restartGame()\">Restart</button><button onclick=\"quitGame()\">Quit</button></div>\n    <div id=\"joystickArea\"></div>\n    <div id=\"shootBtn\" ontouchstart=\"heroShoot()\">❄</div>\n  </div>\n  <script src=\"game.js\"></script>\n</body>\n</html>",
+  "game.js": "// Snowman Tower Defense - Complete Game Engine\nconst canvas = document.getElementById('gameCanvas');\nconst ctx = canvas.getContext('2d');\n\n// ===== CONFIG & CONSTANTS =====\nconst DESIGN_W = 800, DESIGN_H = 600;\nconst TILE = 32;\nconst COLORS = {\n  bg: '#0d1b2a',\n  snow: '#e8f4fd',\n  ice: '#00d4ff',\n  iceDark: '#0099cc',\n  warm: '#ff6b35',\n  warmDark: '#cc4400',\n  gold: '#ffd700',\n  health: '#00ff88',\n  healthLow: '#ff4444',\n  ui: '#ffffff',\n  uiAccent: '#00d4ff',\n  particle: '#ffffff',\n  path: '#1a3a4a',\n  node: '#00ff88',\n  nodeHover: '#ffff00',\n  range: 'rgba(0, 212, 255, 0.15)',\n  rangeBorder: 'rgba(0, 212, 255, 0.5)'\n};\n\n// ===== GAME STATE =====\nlet scale = 1;\nlet gameTime = 0;\nlet paused = false;\nlet gameOver = false;\nlet waveInProgress = false;\nlet currentWave = 0;\nlet waveTimer = 10;\nlet snowflakes = 100;\nlet lives = 20;\nlet highScore = parseInt(localStorage.getItem('std_highscore') || '0');\nlet speedrunStart = Date.now();\nlet selectedNode = null;\nlet selectedTower = null;\nlet placingTower = false;\nlet showRange = false;\n\n// Input\nconst keys = {};\nconst touch = { x: 0, y: 0, active: false, joystick: { x: 0, y: 0, active: false } };\n\n// Entities\nconst enemies = [];\nconst towers = [];\nconst projectiles = [];\nconst particles = [];\nconst path = [];\nconst nodes = [];\n\n// Audio\nconst audioCtx = new (window.AudioContext || window.webkitAudioContext)();\nfunction playSound(type) {\n  if (audioCtx.state === 'suspended') audioCtx.resume();\n  const o = audioCtx.createOscillator();\n  const g = audioCtx.createGain();\n  o.connect(g); g.connect(audioCtx.destination);\n  switch(type) {\n    case 'shoot': o.type='square'; o.frequency.setValueAtTime(800, audioCtx.currentTime); o.frequency.exponentialRampToValueAtTime(200, audioCtx.currentTime+0.1); g.gain.setValueAtTime(0.1, audioCtx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime+0.1); o.start(); o.stop(audioCtx.currentTime+0.1); break;\n    case 'hit': o.type='sine'; o.frequency.setValueAtTime(600, audioCtx.currentTime); o.frequency.exponentialRampToValueAtTime(1200, audioCtx.currentTime+0.05); g.gain.setValueAtTime(0.08, audioCtx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime+0.1); o.start(); o.stop(audioCtx.currentTime+0.1); break;\n    case 'melt': o.type='sawtooth'; o.frequency.setValueAtTime(150, audioCtx.currentTime); o.frequency.exponentialRampToValueAtTime(50, audioCtx.currentTime+0.3); g.gain.setValueAtTime(0.05, audioCtx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime+0.3); o.start(); o.stop(audioCtx.currentTime+0.3); break;\n    case 'upgrade': o.type='triangle'; o.frequency.setValueAtTime(400, audioCtx.currentTime); o.frequency.setValueAtTime(800, audioCtx.currentTime+0.05); o.frequency.setValueAtTime(1200, audioCtx.currentTime+0.1); g.gain.setValueAtTime(0.1, audioCtx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime+0.2); o.start(); o.stop(audioCtx.currentTime+0.2); break;\n    case 'wave': o.type='sine'; o.frequency.setValueAtTime(300, audioCtx.currentTime); o.frequency.setValueAtTime(600, audioCtx.currentTime+0.1); o.frequency.setValueAtTime(900, audioCtx.currentTime+0.2); g.gain.setValueAtTime(0.1, audioCtx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime+0.3); o.start(); o.stop(audioCtx.currentTime+0.3); break;\n    case 'gameover': o.type='sawtooth'; o.frequency.setValueAtTime(200, audioCtx.currentTime); o.frequency.exponentialRampToValueAtTime(50, audioCtx.currentTime+1); g.gain.setValueAtTime(0.2, audioCtx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime+1); o.start(); o.stop(audioCtx.currentTime+1); break;\n  }\n}\n\n// ===== DATA DEFINITIONS =====\nconst WAVE_DATA = [\n  { delay: 5, enemies: [{type:'grunt', count:5, interval:1.5}] },\n  { delay: 8, enemies: [{type:'grunt', count:8, interval:1.2}, {type:'fast', count:3, interval:2}] },\n  { delay: 10, enemies: [{type:'grunt', count:10, interval:1}, {type:'armored', count:2, interval:3}] },\n  { delay: 12, enemies: [{type:'grunt', count:12, interval:0.8}, {type:'fast', count:5, interval:1.5}, {type:'armored', count:3, interval:2.5}] },\n  { delay: 15, enemies: [{type:'grunt', count:15, interval:0.7}, {type:'fast', count:8, interval:1.2}, {type:'armored', count:5, interval:2}] },\n  { delay: 18, enemies: [{type:'grunt', count:20, interval:0.6}, {type:'fast', count:10, interval:1}, {type:'armored', count:8, interval:1.5}, {type:'boss', count:1, interval:999}] },\n  { delay: 20, enemies: [{type:'grunt', count:25, interval:0.5}, {type:'fast', count:12, interval:0.8}, {type:'armored', count:10, interval:1.2}, {type:'boss', count:1, interval:999}] },\n  { delay: 22, enemies: [{type:'grunt', count:30, interval:0.4}, {type:'fast', count:15, interval:0.7}, {type:'armored', count:12, interval:1}, {type:'boss', count:2, interval:999}] },\n  { delay: 25, enemies: [{type:'grunt', count:35, interval:0.3}, {type:'fast', count:18, interval:0.6}, {type:'armored', count:15, interval:0.8}, {type:'boss', count:2, interval:999}] },\n  { delay: 30, enemies: [{type:'grunt', count:40, interval:0.2}, {type:'fast', count:20, interval:0.5}, {type:'armored', count:20, interval:0.6}, {type:'boss', count:3, interval:999}] }\n];\n\nconst ENEMY_TYPES = {\n  grunt: { hp: 50, speed: 60, size: 20, color: '#ff6b35', reward: 5, dmg: 1 },\n  fast: { hp: 30, speed: 120, size: 16, color: '#ffaa00', reward: 8, dmg: 1 },\n  armored: { hp: 200, speed: 40, size: 24, color: '#8888ff', reward: 15, dmg: 2 },\n  boss: { hp: 800, speed: 30, size: 36, color: '#ff00ff', reward: 50, dmg: 5 }\n};\n\nconst TOWER_BASE = { range: 150, dps: 10, fireRate: 1, integrity: 100, meltRate: 20, cost: 50 };\nconst TOWER_UPGRADES = [\n  { level: 1, range: 170, dps: 15, fireRate: 0.8, integrity: 120, meltRate: 15, cost: 75 },\n  { level: 2, range: 190, dps: 22, fireRate: 0.6, integrity: 140, meltRate: 10, cost: 115 },\n  { level: 3, range: 220, dps: 32, fireRate: 0.5, integrity: 160, meltRate: 7, cost: 175 },\n  { level: 4, range: 250, dps: 45, fireRate: 0.4, integrity: 180, meltRate: 5, cost: 265 }\n];\n\n// Path waypoints (relative to design size)\nconst RAW_PATH = [\n  [-50, 300], [100, 300], [100, 150], [350, 150], [350, 450], [600, 450], [600, 200], [850, 200]\n];\n\n// Tower nodes (grid positions within playable area)\nconst RAW_NODES = [];\nfor (let x = 128; x < 672; x += 64) {\n  for (let y = 96; y < 512; y += 64) {\n    // Check if node is too close to path\n    let valid = true;\n    for (let i = 0; i < RAW_PATH.length - 1; i++) {\n      const dist = pointToSegmentDist(x, y, RAW_PATH[i][0], RAW_PATH[i][1], RAW_PATH[i+1][0], RAW_PATH[i+1][1]);\n      if (dist < 50) { valid = false; break; }\n    }\n    if (valid) RAW_NODES.push({ x, y, occupied: false });\n  }\n}\n\n// ===== UTILITY FUNCTIONS =====\nfunction pointToSegmentDist(px, py, x1, y1, x2, y2) {\n  const dx = x2 - x1, dy = y2 - y1;\n  const len = dx*dx + dy*dy;\n  if (len === 0) return Math.hypot(px-x1, py-y1);\n  let t = ((px-x1)*dx + (py-y1)*dy) / len;\n  t = Math.max(0, Math.min(1, t));\n  return Math.hypot(px - (x1 + t*dx), py - (y1 + t*dy));\n}\nfunction lerp(a, b, t) { return a + (b - a) * t; }\nfunction clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }\nfunction dist(x1, y1, x2, y2) { return Math.hypot(x2-x1, y2-y1); }\nfunction formatTime(ms) { const m = Math.floor(ms/60000); const s = ((ms%60000)/1000).toFixed(2).padStart(5,'0'); return `${m}:${s}`; }\n\n// ===== ENTITY CLASSES =====\nclass Enemy {\n  constructor(type, wave) {\n    const base = ENEMY_TYPES[type];\n    const mult = Math.pow(1.1, wave);\n    this.type = type;\n    this.maxHp = base.hp * mult;\n    this.hp = this.maxHp;\n    this.speed = base.speed * Math.pow(1.05, wave);\n    this.size = base.size;\n    this.color = base.color;\n    this.reward = Math.floor(base.reward * mult);\n    this.damage = base.dmg;\n    this.pathIndex = 0;\n    this.x = RAW_PATH[0][0];\n    this.y = RAW_PATH[0][1];\n    this.angle = 0;\n    this.alive = true;\n    this.slow = 1;\n    this.hitFlash = 0;\n  }\n  update(dt) {\n    if (!this.alive) return;\n    if (this.hitFlash > 0) this.hitFlash -= dt;\n    \n    if (this.pathIndex >= RAW_PATH.length - 1) {\n      this.reachBase();\n      return;\n    }\n    \n    const target = RAW_PATH[this.pathIndex + 1];\n    const dx = target[0] - this.x;\n    const dy = target[1] - this.y;\n    const d = Math.hypot(dx, dy);\n    \n    if (d < 5) {\n      this.pathIndex++;\n      if (this.pathIndex >= RAW_PATH.length - 1) {\n        this.reachBase();\n        return;\n      }\n    } else {\n      const moveDist = this.speed * this.slow * dt;\n      this.x += (dx/d) * moveDist;\n      this.y += (dy/d) * moveDist;\n      this.angle = Math.atan2(dy, dx);\n    }\n    this.slow = lerp(this.slow, 1, dt * 5);\n  }\n  reachBase() {\n    this.alive = false;\n    lives -= this.damage;\n    if (lives <= 0) gameOver = true;\n    createParticles(this.x, this.y, this.color, 8);\n  }\n  takeDamage(dmg, tower) {\n    this.hp -= dmg;\n    this.hitFlash = 0.1;\n    if (this.hp <= 0) {\n      this.die();\n      if (tower) tower.onKill();\n    }\n  }\n  die() {\n    this.alive = false;\n    snowflakes += this.reward;\n    createParticles(this.x, this.y, this.color, 15);\n    playSound('hit');\n  }\n  draw() {\n    ctx.save();\n    ctx.translate(this.x, this.y);\n    ctx.rotate(this.angle);\n    \n    // Body\n    ctx.fillStyle = this.hitFlash > 0 ? '#fff' : this.color;\n    ctx.beginPath();\n    if (this.type === 'grunt') {\n      ctx.moveTo(-this.size, -this.size);\n      ctx.lineTo(this.size, 0);\n      ctx.lineTo(-this.size, this.size);\n      ctx.closePath();\n    } else if (this.type === 'fast') {\n      ctx.ellipse(0, 0, this.size, this.size*0.6, 0, 0, Math.PI*2);\n    } else if (this.type === 'armored') {\n      ctx.roundRect(-this.size, -this.size, this.size*2, this.size*2, 4);\n    } else { // boss\n      ctx.moveTo(0, -this.size);\n      for (let i=1;i<5;i++) ctx.lineTo(Math.sin(i*Math.PI/2)*this.size, Math.cos(i*Math.PI/2)*this.size);\n      ctx.closePath();\n    }\n    ctx.fill();\n    \n    // Health bar\n    const barW = this.size * 2;\n    ctx.fillStyle = '#333';\n    ctx.fillRect(-barW/2, -this.size-10, barW, 4);\n    ctx.fillStyle = this.hp/this.maxHp > 0.3 ? COLORS.health : COLORS.healthLow;\n    ctx.fillRect(-barW/2, -this.size-10, barW * (this.hp/this.maxHp), 4);\n    \n    ctx.restore();\n  }\n}\n\nclass Tower {\n  constructor(node, level = 0) {\n    this.node = node;\n    this.x = node.x;\n    this.y = node.y;\n    this.level = level;\n    this.upgradeLevel = 0;\n    this.applyStats();\n    this.integrity = this.maxIntegrity;\n    this.fireCooldown = 0;\n    this.target = null;\n    this.melting = false;\n    this.meltProgress = 0;\n    this.animFrame = 0;\n    this.animTime = 0;\n    node.occupied = true;\n    node.tower = this;\n  }\n  applyStats() {\n    if (this.upgradeLevel === 0) {\n      this.range = TOWER_BASE.range;\n      this.dps = TOWER_BASE.dps;\n      this.fireRate = TOWER_BASE.fireRate;\n      this.maxIntegrity = TOWER_BASE.integrity;\n      this.meltRate = TOWER_BASE.meltRate;\n      this.cost = TOWER_BASE.cost;\n    } else {\n      const u = TOWER_UPGRADES[this.upgradeLevel - 1];\n      this.range = u.range;\n      this.dps = u.dps;\n      this.fireRate = u.fireRate;\n      this.maxIntegrity = u.integrity;\n      this.meltRate = u.meltRate;\n      this.cost = u.cost;\n    }\n    this.damagePerShot = this.dps * this.fireRate;\n  }\n  update(dt) {\n    this.animTime += dt;\n    if (this.animTime > 0.2) { this.animTime = 0; this.animFrame = (this.animFrame + 1) % 2; }\n    \n    if (this.fireCooldown > 0) this.fireCooldown -= dt;\n    \n    // Find target\n    this.target = null;\n    let bestDist = Infinity;\n    for (const e of enemies) {\n      if (!e.alive) continue;\n      const d = dist(this.x, this.y, e.x, e.y);\n      if (d <= this.range && d < bestDist) {\n        bestDist = d;\n        this.target = e;\n      }\n    }\n    \n    // Melt mechanic\n    if (this.target) {\n      this.melting = true;\n      this.integrity -= this.meltRate * dt;\n      this.meltProgress = 1 - this.integrity / this.maxIntegrity;\n      if (this.integrity <= 0) this.destroy();\n    } else {\n      this.melting = false;\n      this.meltProgress = Math.max(0, this.meltProgress - dt * 0.5);\n    }\n    \n    // Fire\n    if (this.target && this.fireCooldown <= 0) {\n      this.fire();\n      this.fireCooldown = this.fireRate;\n    }\n  }\n  fire() {\n    const angle = Math.atan2(this.target.y - this.y, this.target.x - this.x);\n    projectiles.push(new Projectile(this.x, this.y, angle, this.damagePerShot, this));\n    playSound('shoot');\n    createParticles(this.x + Math.cos(angle)*30, this.y + Math.sin(angle)*30, COLORS.ice, 5);\n  }\n  onKill() { /* future: experience */ }\n  destroy() {\n    this.alive = false;\n    this.node.occupied = false;\n    this.node.tower = null;\n    const refund = Math.floor(this.getTotalCost() * 0.6);\n    snowflakes += refund;\n    createParticles(this.x, this.y, COLORS.warm, 30);\n    playSound('melt');\n    if (selectedTower === this) selectedTower = null;\n  }\n  getTotalCost() {\n    let total = TOWER_BASE.cost;\n    for (let i = 0; i < this.upgradeLevel; i++) total += TOWER_UPGRADES[i].cost;\n    return total;\n  }\n  upgrade() {\n    if (this.upgradeLevel >= 4) return false;\n    const nextCost = this.upgradeLevel === 0 ? TOWER_UPGRADES[0].cost : TOWER_UPGRADES[this.upgradeLevel].cost;\n    if (snowflakes < nextCost) return false;\n    snowflakes -= nextCost;\n    this.upgradeLevel++;\n    this.applyStats();\n    this.integrity = this.maxIntegrity; // repair on upgrade\n    playSound('upgrade');\n    createParticles(this.x, this.y, COLORS.gold, 20);\n    return true;\n  }\n  draw() {\n    ctx.save();\n    ctx.translate(this.x, this.y);\n    \n    // Range indicator when selected\n    if (this === selectedTower || showRange) {\n      ctx.strokeStyle = COLORS.rangeBorder;\n      ctx.lineWidth = 2;\n      ctx.beginPath(); ctx.arc(0, 0, this.range, 0, Math.PI*2); ctx.stroke();\n      ctx.fillStyle = COLORS.range;\n      ctx.fill();\n    }\n    \n    // Melt effect\n    if (this.melting) {\n      ctx.globalAlpha = 0.5 + Math.sin(this.animTime * 20) * 0.2;\n    }\n    \n    // Body - Snowman\n    const melt = this.meltProgress;\n    const baseY = 10 * melt;\n    const scaleY = 1 - melt * 0.5;\n    \n    // Bottom snowball\n    ctx.fillStyle = COLORS.snow;\n    ctx.beginPath();\n    ctx.ellipse(0, 18 + baseY, 22, 20 * scaleY, 0, 0, Math.PI*2);\n    ctx.fill();\n    ctx.strokeStyle = '#ccc';\n    ctx.lineWidth = 1;\n    ctx.stroke();\n    \n    // Middle snowball\n    ctx.beginPath();\n    ctx.ellipse(0, -6 + baseY, 18, 16 * scaleY, 0, 0, Math.PI*2);\n    ctx.fill();\n    ctx.stroke();\n    \n    // Head\n    ctx.beginPath();\n    ctx.arc(0, -28 + baseY, 14 * scaleY, 0, Math.PI*2);\n    ctx.fill();\n    ctx.stroke();\n    \n    // Eyes\n    ctx.fillStyle = '#333';\n    ctx.beginPath(); ctx.arc(-5, -31 + baseY, 2, 0, Math.PI*2); ctx.fill();\n    ctx.beginPath(); ctx.arc(5, -31 + baseY, 2, 0, Math.PI*2); ctx.fill();\n    \n    // Carrot nose\n    ctx.fillStyle = '#ff8800';\n    ctx.beginPath();\n    ctx.moveTo(0, -28 + baseY);\n    ctx.lineTo(8, -26 + baseY);\n    ctx.lineTo(0, -24 + baseY);\n    ctx.fill();\n    \n    // Buttons\n    for (let i = 0; i < 3; i++) {\n      ctx.beginPath(); ctx.arc(0, 10 + i*8 + baseY, 2, 0, Math.PI*2); ctx.fill();\n    }\n    \n    // Hat (level indicator)\n    if (this.upgradeLevel > 0) {\n      ctx.fillStyle = ['#ffd700', '#ff6b35', '#00d4ff', '#ff00ff'][this.upgradeLevel-1];\n      ctx.fillRect(-18, -45 + baseY, 36, 6);\n      ctx.fillRect(-12, -55 + baseY, 24, 12);\n    }\n    \n    // Integrity bar\n    const barW = 50;\n    ctx.fillStyle = '#333';\n    ctx.fillRect(-barW/2, -50 + baseY, barW, 4);\n    ctx.fillStyle = this.integrity/this.maxIntegrity > 0.3 ? COLORS.health : COLORS.healthLow;\n    ctx.fillRect(-barW/2, -50 + baseY, barW * (this.integrity/this.maxIntegrity), 4);\n    \n    ctx.restore();\n  }\n}\n\nclass Projectile {\n  constructor(x, y, angle, damage, tower) {\n    this.x = x; this.y = y; this.angle = angle;\n    this.speed = 400; this.damage = damage; this.tower = tower;\n    this.life = 2; this.alive = true;\n    this.trail = [];\n  }\update(dt) {
+    if (!this.alive) return;
+    this.life -= dt;
+    if (this.life <= 0) { this.alive = false; return; }
+    
+    this.trail.push({ x: this.x, y: this.y, life: 0.3 });
+    if (this.trail.length > 10) this.trail.shift();
+    
+    this.x += Math.cos(this.angle) * this.speed * dt;
+    this.y += Math.sin(this.angle) * this.speed * dt;
+    
+    for (const e of enemies) {
+      if (!e.alive) continue;
+      if (dist(this.x, this.y, e.x, e.y) < e.size + 5) {
+        e.takeDamage(this.damage, this.tower);
+        this.alive = false;
+        createParticles(this.x, this.y, COLORS.ice, 8);
+        break;
+      }
+    }
+  }
+  draw() {
+    ctx.save();
+    for (const t of this.trail) {
+      ctx.globalAlpha = t.life / 0.3 * 0.5;
+      ctx.fillStyle = COLORS.ice;
+      ctx.beginPath(); ctx.arc(t.x, t.y, 3, 0, Math.PI*2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    ctx.translate(this.x, this.y);
+    ctx.rotate(this.angle);
+    ctx.fillStyle = COLORS.ice;
+    ctx.beginPath();
+    ctx.moveTo(-8, -3);
+    ctx.lineTo(8, 0);
+    ctx.lineTo(-8, 3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+function createParticles(x, y, color, count) {
+  for (let i = 0; i < count; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const speed = 50 + Math.random() * 100;
+    particles.push({
+      x, y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      life: 0.5 + Math.random() * 0.5,
+      maxLife: 1,
+      size: 2 + Math.random() * 3,
+      color
+    });
+  }
+}
+
+function updateParticles(dt) {
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.life -= dt;
+    if (p.life <= 0) { particles.splice(i, 1); continue; }
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.vy += 50 * dt;
+  }
+}
+
+function drawParticles() {
+  for (const p of particles) {
+    ctx.globalAlpha = p.life / p.maxLife;
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.size * (p.life / p.maxLife), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ===== PATH & NODES SETUP =====
+function initPathAndNodes() {
+  path.length = 0;
+  nodes.length = 0;
+  for (const p of RAW_PATH) path.push({ x: p[0], y: p[1] });
+  for (const n of RAW_NODES) nodes.push({ x: n.x, y: n.y, occupied: false, tower: null });
+}
+
+function drawPath() {
+  ctx.strokeStyle = COLORS.path;
+  ctx.lineWidth = 40;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(path[0].x, path[0].y);
+  for (let i = 1; i < path.length; i++) ctx.lineTo(path[i].x, path[i].y);
+  ctx.stroke();
+  
+  ctx.strokeStyle = COLORS.ice;
+  ctx.lineWidth = 2;
+  ctx.setLineDash([10, 10]);
+  ctx.lineDashOffset = -gameTime * 50;
+  ctx.beginPath();
+  ctx.moveTo(path[0].x, path[0].y);
+  for (let i = 1; i < path.length; i++) ctx.lineTo(path[i].x, path[i].y);
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+function drawNodes() {
+  for (const n of nodes) {
+    if (n.occupied) continue;
+    const dx = n.x - touch.x, dy = n.y - touch.y;
+    const hover = Math.hypot(dx, dy) < 30;
+    ctx.fillStyle = hover ? COLORS.nodeHover : COLORS.node;
+    ctx.globalAlpha = 0.5;
+    ctx.beginPath(); ctx.arc(n.x, n.y, 20, 0, Math.PI*2); ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = COLORS.ice;
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(n.x, n.y, 20, 0, Math.PI*2); ctx.stroke();
+  }
+}
+
+// ===== WAVE MANAGEMENT =====
+let waveSpawnQueue = [];
+let waveSpawnTimer = 0;
+
+function startWave() {
+  if (currentWave >= WAVE_DATA.length) { victory(); return; }
+  waveInProgress = true;
+  waveTimer = WAVE_DATA[currentWave].delay;
+  waveSpawnQueue = [];
+  for (const group of WAVE_DATA[currentWave].enemies) {
+    for (let i = 0; i < group.count; i++) {
+      waveSpawnQueue.push({ type: group.type, delay: i * group.interval });
+    }
+  }
+  waveSpawnQueue.sort((a, b) => a.delay - b.delay);
+  playSound('wave');
+}
+
+function updateWave(dt) {
+  if (!waveInProgress) return;
+  
+  waveTimer -= dt;
+  if (waveTimer <= 0) {
+    document.getElementById('waveCountdown').textContent = 'INCOMING!';
+    document.getElementById('waveCountdown').classList.add('wave-pulse');
+  } else {
+    document.getElementById('waveCountdown').textContent = Math.ceil(waveTimer) + 's';
+    document.getElementById('waveCountdown').classList.remove('wave-pulse');
+  }
+  
+  waveSpawnTimer += dt;
+  while (waveSpawnQueue.length > 0 && waveSpawnQueue[0].delay <= waveSpawnTimer) {
+    const spawn = waveSpawnQueue.shift();
+    enemies.push(new Enemy(spawn.type, currentWave));
+  }
+  
+  const aliveEnemies = enemies.filter(e => e.alive).length;
+  if (waveSpawnQueue.length === 0 && aliveEnemies === 0 && waveTimer <= 0) {
+    waveInProgress = false;
+    currentWave++;
+    document.getElementById('waveNum').textContent = currentWave + 1;
+    if (currentWave < WAVE_DATA.length) {
+      waveTimer = 5;
+    } else {
+      victory();
+    }
+  }
+}
+
+function victory() {
+  gameOver = true;
+  const time = Date.now() - speedrunStart;
+  if (time < highScore || highScore === 0) {
+    highScore = time;
+    localStorage.setItem('std_highscore', highScore.toString());
+  }
+  playSound('gameover');
+  setTimeout(() => alert(`VICTORY! Time: ${formatTime(time)}\nBest: ${formatTime(highScore)}`), 500);
+}
+
+// ===== INPUT HANDLING =====
+function getCanvasPos(clientX, clientY) {
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: (clientX - rect.left) / scale,
+    y: (clientY - rect.top) / scale
+  };
+}
+
+window.addEventListener('mousedown', e => {
+  if (paused || gameOver) return;
+  const pos = getCanvasPos(e.clientX, e.clientY);
+  handleClick(pos.x, pos.y);
+});
+
+window.addEventListener('touchstart', e => {
+  if (paused || gameOver) return;
+  const t = e.touches[0];
+  const pos = getCanvasPos(t.clientX, t.clientY);
+  handleClick(pos.x, pos.y);
+}, { passive: true });
+
+function handleClick(x, y) {
+  if (placingTower) {
+    for (const n of nodes) {
+      if (!n.occupied && dist(x, y, n.x, n.y) < 30) {
+        if (snowflakes >= TOWER_BASE.cost) {
+          snowflakes -= TOWER_BASE.cost;
+          towers.push(new Tower(n));
+          placingTower = false;
+          showRange = false;
+        }
+        break;
+      }
+    }
+    return;
+  }
+  
+  let clickedNode = null;
+  for (const n of nodes) {
+    if (dist(x, y, n.x, n.y) < 30) { clickedNode = n; break; }
+  }
+  
+  if (clickedNode) {
+    selectedNode = clickedNode;
+    if (clickedNode.occupied) {
+      selectedTower = clickedNode.tower;
+      showTowerInfo();
+    } else {
+      selectedTower = null;
+      hideTowerInfo();
+      if (snowflakes >= TOWER_BASE.cost) {
+        placingTower = true;
+        showRange = true;
+      }
+    }
+  } else {
+    selectedNode = null;
+    selectedTower = null;
+    hideTowerInfo();
+    placingTower = false;
+    showRange = false;
+  }
+}
+
+function showTowerInfo() {
+  const el = document.getElementById('towerInfo');
+  const details = document.getElementById('towerDetails');
+  if (!selectedTower) return;
+  details.innerHTML = `
+    Level: ${selectedTower.upgradeLevel}/4<br>
+    Range: ${selectedTower.range}<br>
+    DPS: ${selectedTower.dps}<br>
+    Integrity: ${Math.ceil(selectedTower.integrity)}/${selectedTower.maxIntegrity}<br>
+    Melt Rate: ${selectedTower.meltRate}/s
+  `;
+  document.getElementById('upgradeBtn').textContent = 
+    selectedTower.upgradeLevel >= 4 ? 'MAX' : `Upgrade (${selectedTower.upgradeLevel === 0 ? TOWER_UPGRADES[0].cost : TOWER_UPGRADES[selectedTower.upgradeLevel].cost})`;
+  document.getElementById('upgradeBtn').disabled = selectedTower.upgradeLevel >= 4 || snowflakes < (selectedTower.upgradeLevel === 0 ? TOWER_UPGRADES[0].cost : TOWER_UPGRADES[selectedTower.upgradeLevel].cost);
+  el.style.display = 'block';
+}
+
+function hideTowerInfo() {
+  document.getElementById('towerInfo').style.display = 'none';
+}
+
+function upgradeTower() {
+  if (selectedTower && selectedTower.upgrade()) {
+    showTowerInfo();
+  }
+}
+
+function sellTower() {
+  if (selectedTower) {
+    selectedTower.destroy();
+    hideTowerInfo();
+  }
+}
+
+// Joystick
+const joystickArea = document.getElementById('joystickArea');
+let joystickCenter = { x: 60, y: 60 };
+let joystickKnob = { x: 60, y: 60 };
+
+joystickArea.addEventListener('touchstart', e => {
+  touch.joystick.active = true;
+  const rect = joystickArea.getBoundingClientRect();
+  joystickCenter = { x: e.touches[0].clientX - rect.left, y: e.touches[0].clientY - rect.top };
+  joystickKnob = { ...joystickCenter };
+}, { passive: true });
+
+joystickArea.addEventListener('touchmove', e => {
+  if (!touch.joystick.active) return;
+  const rect = joystickArea.getBoundingClientRect();
+  const tx = e.touches[0].clientX - rect.left;
+  const ty = e.touches[0].clientY - rect.top;
+  const dx = tx - joystickCenter.x;
+  const dy = ty - joystickCenter.y;
+  const d = Math.hypot(dx, dy);
+  const maxR = 50;
+  if (d > maxR) {
+    joystickKnob.x = joystickCenter.x + dx/d * maxR;
+    joystickKnob.y = joystickCenter.y + dy/d * maxR;
+  } else {
+    joystickKnob.x = tx;
+    joystickKnob.y = ty;
+  }
+  touch.joystick.x = (joystickKnob.x - joystickCenter.x) / maxR;
+  touch.joystick.y = (joystickKnob.y - joystickCenter.y) / maxR;
+}, { passive: true });
+
+joystickArea.addEventListener('touchend', () => {
+  touch.joystick.active = false;
+  touch.joystick.x = 0;
+  touch.joystick.y = 0;
+  joystickKnob = { ...joystickCenter };
+});
+
+function heroShoot() {
+  // Hero shooting mechanic - could add hero character later
+  playSound('shoot');
+  createParticles(touch.x, touch.y, COLORS.ice, 10);
+}
+
+// Keyboard
+window.addEventListener('keydown', e => { keys[e.key] = true; if (e.key === 'Escape') togglePause(); });
+window.addEventListener('keyup', e => { keys[e.key] = false; });
+
+function togglePause() {
+  paused = !paused;
+  document.getElementById('pauseMenu').style.display = paused ? 'block' : 'none';
+  document.getElementById('pauseBtn').textContent = paused ? '▶' : '⏸';
+  if (!paused && audioCtx.state === 'suspended') audioCtx.resume();
+}
+
+function resumeGame() { togglePause(); }
+function restartGame() { location.reload(); }
+function quitGame() { window.close(); }
+
+// ===== MAIN LOOP =====
+let lastTime = 0;
+function gameLoop(timestamp) {
+  if (!lastTime) lastTime = timestamp;
+  const dt = Math.min((timestamp - lastTime) / 1000, 0.1);
+  lastTime = timestamp;
+  
+  if (!paused && !gameOver) {
+    gameTime += dt;
+    update(dt);
+  }
+  draw();
+  requestAnimationFrame(gameLoop);
+}
+
+function update(dt) {
+  // Hero movement (placeholder)
+  if (keys['ArrowUp'] || keys['w']) touch.y -= 200 * dt;
+  if (keys['ArrowDown'] || keys['s']) touch.y += 200 * dt;
+  if (keys['ArrowLeft'] || keys['a']) touch.x -= 200 * dt;
+  if (keys['ArrowRight'] || keys['d']) touch.x += 200 * dt;
+  if (touch.joystick.active) {
+    touch.x += touch.joystick.x * 200 * dt;
+    touch.y += touch.joystick.y * 200 * dt;
+  }
+  touch.x = clamp(touch.x, 0, DESIGN_W);
+  touch.y = clamp(touch.y, 0, DESIGN_H);
+  
+  for (const e of enemies) e.update(dt);
+  for (const t of towers) t.update(dt);
+  for (let i = projectiles.length - 1; i >= 0; i--) {
+    projectiles[i].update(dt);
+    if (!projectiles[i].alive) projectiles.splice(i, 1);
+  }
+  updateParticles(dt);
+  updateWave(dt);
+  
+  // UI updates
+  document.getElementById('snowflakes').textContent = snowflakes;
+  document.getElementById('timerDisplay').textContent = formatTime(Date.now() - speedrunStart);
+}
+
+function draw() {
+  ctx.fillStyle = COLORS.bg;
+  ctx.fillRect(0, 0, DESIGN_W, DESIGN_H);
+  
+  // Grid
+  ctx.strokeStyle = '#1a2a3a';
+  ctx.lineWidth = 1;
+  for (let x = 0; x <= DESIGN_W; x += TILE) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, DESIGN_H); ctx.stroke();
+  }
+  for (let y = 0; y <= DESIGN_H; y += TILE) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(DESIGN_W, y); ctx.stroke();
+  }
+  
+  drawPath();
+  drawNodes();
+  
+  for (const e of enemies) if (e.alive) e.draw();
+  for (const t of towers) t.draw();
+  for (const p of projectiles) if (p.alive) p.draw();
+  drawParticles();
+  
+  // Placement preview
+  if (placingTower && selectedNode) {
+    ctx.strokeStyle = COLORS.ice;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([5, 5]);
+    ctx.beginPath(); ctx.arc(selectedNode.x, selectedNode.y, TOWER_BASE.range, 0, Math.PI*2); ctx.stroke();
+    ctx.setLineDash([]);
+    
+    ctx.fillStyle = 'rgba(0, 212, 255, 0.3)';
+    ctx.beginPath(); ctx.arc(selectedNode.x, selectedNode.y, TOWER_BASE.range, 0, Math.PI*2); ctx.fill();
+  }
+  
+  // Touch indicator (hero)
+  if (touch.active || touch.joystick.active) {
+    ctx.fillStyle = COLORS.ice;
+    ctx.globalAlpha = 0.5;
+    ctx.beginPath(); ctx.arc(touch.x, touch.y, 15, 0, Math.PI*2); ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+}
+
+// ===== INIT =====
+function resize() {
+  const padding = 20;
+  const maxW = window.innerWidth - padding;
+  const maxH = window.innerHeight - padding;
+  scale = Math.min(maxW / DESIGN_W, maxH / DESIGN_H);
+  canvas.width = DESIGN_W * scale;
+  canvas.height = DESIGN_H * scale;
+  canvas.style.width = `${DESIGN_W * scale}px`;
+  canvas.style.height = `${DESIGN_H * scale}px`;
+}
+
+window.addEventListener('resize', resize);
+resize();
+initPathAndNodes();
+startWave();
+requestAnimationFrame(gameLoop);
+",
+  "style.css": ""
+}
