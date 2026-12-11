@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>VOLT HARVEST</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚡</text></svg>">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; touch-action: none; -webkit-tap-highlight-color: transparent; }
+        body { background: #0a0a12; overflow: hidden; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; color: #e0e0ff; }
+        #game-container { width: 100vw; height: 100vh; display: flex; justify-content: center; align-items: center; background: radial-gradient(ellipse at center, #1a1a2e 0%, #0a0a12 70%); }
+        canvas { display: block; max-width: 100%; max-height: 100%; image-rendering: pixelated; image-rendering: crisp-edges; }
+        #ui-overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; font-size: 14px; line-height: 1.4; }
+        .hud-panel { position: absolute; padding: 8px 12px; background: rgba(15, 15, 26, 0.85); border: 1px solid #00ffff33; border-radius: 4px; backdrop-filter: blur(4px); box-shadow: 0 0 15px #00ffff11; }
+        #top-bar { top: 10px; left: 10px; right: 10px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+        #bottom-left { bottom: 10px; left: 10px; font-size: 11px; opacity: 0.7; }
+        #bottom-right { bottom: 10px; right: 10px; text-align: right; min-width: 200px; }
+        #center-msg { top: 50%; left: 50%; transform: translate(-50%, -50%); text-align: center; pointer-events: auto; opacity: 0; transition: opacity 0.3s; z-index: 10; }
+        #center-msg.visible { opacity: 1; }
+        .stat { display: inline-flex; align-items: center; gap: 6px; background: rgba(0,0,0,0.5); padding: 4px 8px; border-radius: 3px; border: 1px solid #00ffff22; }
+        .stat-value { font-family: 'Courier New', monospace; font-weight: bold; color: #ffee00; text-shadow: 0 0 5px #ffee00; }
+        .stat-label { color: #00ffff; font-size: 0.85em; }
+        .btn { background: linear-gradient(135deg, #00ffff, #0088ff); border: none; color: #000; padding: 8px 16px; border-radius: 4px; cursor: pointer; font-weight: bold; text-transform: uppercase; letter-spacing: 1px; transition: all 0.1s; box-shadow: 0 0 10px #00ffff88; }
+        .btn:hover { transform: scale(1.05); box-shadow: 0 0 20px #00ffff; }
+        .btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+        #upgrade-menu { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: rgba(10,10,18,0.98); border: 2px solid #bc13fe; border-radius: 8px; padding: 20px; width: 90%; max-width: 400px; max-height: 80vh; overflow-y: auto; z-index: 100; display: none; box-shadow: 0 0 30px #bc13fe88, inset 0 0 20px #000000aa; }
+        #upgrade-menu.open { display: block; }
+        .upgrade-item { display: flex; justify-content: space-between; align-items: center; padding: 10px; margin: 8px 0; background: rgba(255,255,255,0.05); border: 1px solid #bc13fe44; border-radius: 4px; }
+        .upgrade-info h4 { color: #00ffff; margin-bottom: 4px; }
+        .upgrade-info p { font-size: 12px; color: #aaa; }
+        .upgrade-cost { color: #ffee00; font-family: monospace; font-weight: bold; }
+        #pause-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.85); display: none; justify-content: center; align-items: center; z-index: 200; flex-direction: column; gap: 20px; }
+        #pause-overlay.open { display: flex; }
+        #speedrun-timer { position: absolute; top: 10px; right: 10px; font-family: 'Courier New', monospace; font-size: 1.2rem; font-weight: bold; color: #ffee00; text-shadow: 0 0 10px #ffee00, 0 0 20px #ff8800; background: rgba(0,0,0,0.7); padding: 5px 15px; border-radius: 4px; border: 1px solid #ffee0044; z-index: 50; }
+        @media (max-width: 600px) { .hud-panel { font-size: 11px; padding: 6px 8px; } #bottom-left { display: none; } #speedrun-timer { font-size: 1rem; padding: 4px 10px; } }
+    </style>
+</head>
+<body>
+    <div id="game-container">
+        <canvas id="game-canvas"></canvas>
+        <div id="ui-overlay">
+            <div id="speedrun-timer">00:00.00</div>
+            <div id="top-bar" class="hud-panel">
+                <div class="stat"><span class="stat-label">⚡</span><span class="stat-value" id="electricity">0</span></div>
+                <div class="stat"><span class="stat-label" id="time-icon">☀️</span><span class="stat-value" id="storm-timer"></span></div>
+                <div class="stat"><span class="stat-label">LVL</span><span class="stat-value" id="level">1</span></div>
+            </div>
+            <div id="bottom-left" class="hud-panel">WASD/Arrows: Move | E/Space: Plant | H/F: Harvest | R: Repair | P: Pause | U: Upgrades</div>
+            <div id="bottom-right" class="hud-panel" id="emitter-info">Target: None</div>
+            <div id="center-msg"></div>
+        </div>
+        <div id="pause-overlay"><h1 style="color:#00ffff; text-shadow:0 0 20px #00ffff;">PAUSED</h1><button class="btn" onclick="game.togglePause()">Resume</button></div>
+        <div id="upgrade-menu"><h2 style="color:#bc13fe; text-align:center; margin-bottom:15px; text-shadow:0 0 10px #bc13fe;">UPGRADE STATION</h2><div id="upgrade-list"></div><button class="btn" style="width:100%; margin-top:10px;" onclick="game.toggleUpgradeMenu()">Close</button></div>
+    </div>
+    <script src="game.js"></script>
+</body>
+</html>
