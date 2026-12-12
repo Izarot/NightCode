@@ -1,50 +1,172 @@
-import { GameEngine } from './core/GameEngine.js';
-import { StateMachine } from './core/StateMachine.js';
-import { InputHandler } from './systems/InputHandler.js';
-import { AudioManager } from './systems/AudioManager.js';
-import { LevelLoader } from './levels/LevelLoader.js';
-import { HUD } from './ui/HUD.js';
+class Game {
+  constructor() {
+    this.canvas = document.getElementById('game');
+    this.ctx = this.canvas.getContext('2d');
+    this.resize();
+    this.level = this.createLevel();
+    this.player = { x: 1, y: 1 };
+    this.boxes = this.level.boxes;
+    this.goals = this.level.goals;
+    this.moves = 0;
+    this.time = 0;
+    this.isRunning = true;
+    this.lastTime = 0;
+    this.soundContext = null;
+    this.setupInput();
+    this.setupSounds();
+    requestAnimationFrame(this.loop.bind(this));
+  }
 
-const canvas = document.getElementById('canvas');
-const ctx = canvas.getContext('2d');
-let width = canvas.width = window.innerWidth;
-let height = canvas.height = window.innerHeight;
-window.addEventListener('resize', ()=>{width=canvas.width=window.innerWidth;height=canvas.height=window.innerHeight});
+  createLevel() {
+    return {
+      grid: [
+        ['W', 'W', 'W', 'W', 'W'],
+        ['W', 'F', 'F', 'F', 'W'],
+        ['W', 'F', 'B', 'F', 'W'],
+        ['W', 'F', 'F', 'G', 'W'],
+        ['W', 'W', 'W', 'W', 'W']
+      ],
+      boxes: [{ x: 2, y: 2 }],
+      goals: [{ x: 3, y: 3 }]
+    };
+  }
 
-const engine = new GameEngine(ctx);
-const input = new InputHandler(canvas);
-const audio = new AudioManager();
-const state = new StateMachine();
-const hud = new HUD();
-const loader = new LevelLoader();
+  resize() {
+    this.canvas.width = window.innerWidth;
+    this.canvas.height = window.innerHeight;
+  }
 
-let currentLevel = 0;
-let levels = [];
-let gameState = 'menu';
-let moveCount = 0;
-let startTime = 0;
-let timerInterval = null;
+  setupInput() {
+    document.addEventListener('keydown', (e) => {
+      const key = e.key.toLowerCase();
+      if (['arrowup', 'w'].includes(key)) this.movePlayer(0, -1);
+      if (['arrowdown', 's'].includes(key)) this.movePlayer(0, 1);
+      if (['arrowleft', 'a'].includes(key)) this.movePlayer(-1, 0);
+      if (['arrowright', 'd'].includes(key)) this.movePlayer(1, 0);
+      if (key === 'r') this.resetLevel();
+    });
+  }
 
-function updateTimer(){const elapsed=(performance.now()-startTime)/1000;document.getElementById('timer').textContent=elapsed.toFixed(2)};
+  setupSounds() {
+    this.soundContext = new (window.AudioContext || window.webkitAudioContext)();
+  }
 
-function startTimer(){startTime=performance.now();clearInterval(timerInterval);timerInterval=setInterval(updateTimer,100);updateTimer()}
-function stopTimer(){clearInterval(timerInterval)}
+  playSound(type) {
+    if (!this.soundContext) return;
+    const oscillator = this.soundContext.createOscillator();
+    const gainNode = this.soundContext.createGain();
+    
+    oscillator.connect(gainNode);
+    gainNode.connect(this.soundContext.destination);
+    
+    if (type === 'move') {
+      oscillator.frequency.value = 440;
+      oscillator.frequency.exponentialRampToValueAtTime(660, this.soundContext.currentTime + 0.1);
+    } else if (type === 'push') {
+      oscillator.frequency.value = 220;
+    } else if (type === 'complete') {
+      oscillator.frequency.setValueAtTime(523, this.soundContext.currentTime);
+      oscillator.frequency.setValueAtTime(659, this.soundContext.currentTime + 0.2);
+      oscillator.frequency.setValueAtTime(784, this.soundContext.currentTime + 0.4);
+    }
+    
+    gainNode.gain.setValueAtTime(0.3, this.soundContext.currentTime);
+    gainNode.gain.exponentialRampToValueAtTime(0.01, this.soundContext.currentTime + 0.3);
+    
+    oscillator.start();
+    oscillator.stop(this.soundContext.currentTime + 0.3);
+  }
 
-function loadLevel(idx){const lvl=levels[idx];engine.loadLevel(lvl);moveCount=0;hud.updateMoves(0);document.getElementById('level').textContent=`LEVEL ${idx+1}`;startTimer()}
+  movePlayer(dx, dy) {
+    const newX = this.player.x + dx;
+    const newY = this.player.y + dy;
+    const cell = this.level.grid[newY]?.[newX];
+    
+    if (!cell || cell === 'W') return;
+    
+    if (cell === 'B') {
+      const boxNewX = newX + dx;
+      const boxNewY = newY + dy;
+      const boxCell = this.level.grid[boxNewY]?.[boxNewX];
+      if (!boxCell || boxCell === 'W') return;
+      this.boxes = this.boxes.map(box => 
+        box.x === newX && box.y === newY ? { x: boxNewX, y: boxNewY } : box
+      );
+      this.playSound('push');
+    }
+    
+    this.player = { x: newX, y: newY };
+    this.moves++;
+    this.playSound('move');
+  }
 
-function nextLevel(){currentLevel++;if(currentLevel<levels.length){loadLevel(currentLevel)}else{alert('YOU WIN!')}stopTimer()}
+  checkWin() {
+    return this.boxes.every(box => 
+      this.goals.some(goal => goal.x === box.x && goal.y === box.y)
+    );
+  }
 
-function resetLevel(){loadLevel(currentLevel)}
+  resetLevel() {
+    this.level = this.createLevel();
+    this.boxes = this.level.boxes;
+    this.player = { x: 1, y: 1 };
+    this.moves = 0;
+    this.time = 0;
+  }
 
-document.getElementById('reset').addEventListener('click',resetLevel);
-document.getElementById('pause').addEventListener('click',()=>{state.push('pause');document.getElementById('pauseModal').classList.add('active')});
-document.getElementById('resume').addEventListener('click',()=>{state.pop();document.getElementById('pauseModal').classList.remove('active')});
-document.getElementById('nextLevel').addEventListener('click',()=>{document.getElementById('completeModal').classList.remove('active');nextLevel()});
+  loop(timestamp) {
+    if (!this.isRunning) return;
+    
+    if (timestamp - this.lastTime > 1000 / 60) {
+      this.time += 1/60;
+      this.lastTime = timestamp;
+    }
+    
+    this.draw();
+    requestAnimationFrame(this.loop.bind(this));
+  }
 
-input.onMove((dx,dy)=>{if(state.current!=='gameplay')return;const moved=engine.tryMovePlayer(dx,dy);if(moved){moveCount++;hud.updateMoves(moveCount);audio.play('move')}else{audio.play('error');engine.shake()}});
+  draw() {
+    this.ctx.fillStyle = '#0d0221';
+    this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    
+    const cellSize = Math.min(this.canvas.width / 5, this.canvas.height / 5);
+    this.ctx.strokeStyle = '#0ff';
+    this.ctx.lineWidth = 2;
+    
+    for (let y = 0; y < 5; y++) {
+      for (let x = 0; x < 5; x++) {
+        const cell = this.level.grid[y][x];
+        this.ctx.strokeRect(x * cellSize, y * cellSize, cellSize, cellSize);
+        
+        if (cell === 'W') {
+          this.ctx.fillStyle = '#ff4444';
+        } else if (cell === 'F') {
+          this.ctx.fillStyle = '#4444ff';
+        } else if (cell === 'B') {
+          this.ctx.fillStyle = '#ff0';
+        } else if (cell === 'G') {
+          this.ctx.fillStyle = '#0f0';
+        }
+        
+        this.ctx.fillRect(x * cellSize + 2, y * cellSize + 2, cellSize - 4, cellSize - 4);
+      }
+    }
+    
+    this.ctx.fillStyle = '#fff';
+    this.ctx.font = '20px monospace';
+    this.ctx.fillText(`MOVES: ${this.moves}`, 10, 30);
+    this.ctx.fillText(`TIME: ${this.time.toFixed(2)}s`, 10, 60);
+    
+    if (this.checkWin()) {
+      this.playSound('complete');
+      alert('Level Complete!');
+    }
+  }
+}
 
-engine.onComplete(()=>{stopTimer();document.getElementById('completeMoves').textContent=`Moves: ${moveCount}`;document.getElementById('completeModal').classList.add('active')});
+document.addEventListener('resize', () => {
+  game.resize();
+});
 
-loader.loadAll().then(l=>{levels=l;loadLevel(currentLevel);state.push('gameplay')});
-
-engine.start();
+const game = new Game();
