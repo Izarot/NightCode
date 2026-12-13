@@ -1,348 +1,602 @@
+// Harvest Harmony - Main Game Module
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
+const uiOverlay = document.getElementById('ui-overlay');
 
-// Audio Context
-const AudioCtx = window.AudioContext || window.webkitAudioContext;
-let audioCtx;
-function initAudio() { if (!audioCtx) audioCtx = new AudioCtx(); }
-function playSound(freq, type, duration) {
-    if (!audioCtx) return;
-    const osc = audioCtx.createOscillator();
-    const gain = audioCtx.createGain();
-    osc.connect(gain);
-    gain.connect(audioCtx.destination);
-    osc.frequency.value = freq;
-    osc.type = type;
-    gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
-    osc.start();
-    osc.stop(audioCtx.currentTime + duration);
-}
+// Game constants
+const FIELD_W = 800;
+const FIELD_H = 600;
+const PLAYER_SIZE = 32;
+const PLOT_SIZE = 64;
+const PLOTS_X = 10;
+const PLOTS_Y = 8;
+const MUSIC_RADIUS = 100;
+const MUSIC_DURATION = 30000; // 30 seconds
 
-// Game State
-const GRID_COLS = 20, GRID_ROWS = 15, TILE = 32;
-let grid = [];
-let farmer = { x: 320, y: 240, vx: 0, vy: 0, facing: 0, moving: false, plantMode: false };
-let resources = { lp: 100, cycles: 0, debug: 5 };
-let highScore = parseInt(localStorage.getItem('codefarmer_hs') || '0');
-let speedrunStart = Date.now();
-let dayTime = 0;
+// Vibrant color palette
+const COLORS = {
+  skyDay: '#87ceeb',
+  skyNight: '#1a1a2e',
+  grass: '#2ecc71',
+  soil: '#8b4513',
+  player: '#e74c3c',
+  corn: ['#f1c40f', '#f39c12', '#d4ac0d'],
+  tomato: ['#e74c3c', '#c0392b', '#a93226'],
+  lettuce: ['#27ae60', '#2ecc71', '#1e8449'],
+  uiBg: 'rgba(26,26,46,0.8)',
+  uiText: '#ecf0f1',
+  uiAccent: '#4ecdc4',
+  particle: ['#f1c40f', '#e74c3c', '#2ecc71', '#fff']
+};
+
+// Game state
+let player = {
+  x: FIELD_W / 2,
+  y: FIELD_H / 2,
+  vx: 0,
+  vy: 0,
+  grounded: true,
+  width: PLAYER_SIZE,
+  height: PLAYER_SIZE
+};
+let crops = [];
 let particles = [];
-let input = { up: false, down: false, left: false, right: false };
-
-// Snippet Library
-const snippets = [
-    { id: 0, code: "return 'carrot';", cp: 1, name: 'Carrot Seed' },
-    { id: 1, code: "return 'wheat';", cp: 1, name: 'Wheat Seed' },
-    { id: 2, code: "return Math.random()>0.5?'carrot':'wheat';", cp: 2, name: 'Mixed Crop' },
-    { id: 3, code: "for(let i=0;i<3;i++)yield i; return 'potato';", cp: 3, name: 'Potato Loop' },
-    { id: 4, code: "return Math.floor(Math.random()*10)>5?'gold':'iron';", cp: 4, name: 'Ore Finder' },
-    { id: 5, code: "if(Math.random()>0.8)throw 'disease'; return 'tomato';", cp: 3, name: 'Risky Tomato' }
-];
-
-// Sandbox Compiler
-function compileSnippet(code) {
-    const blocked = /function|var|let|const|eval|constructor|prototype|import|export|require|process|window|document/i;
-    if (blocked.test(code)) return { error: 'Blocked keyword detected' };
-    try {
-        const fn = new Function('Math', 'return ' + code.replace(/yield/g, 'return'));
-        const result = fn({ random: Math.random, floor: Math.floor, abs: Math.abs });
-        return { success: true, output: result };
-    } catch (e) {
-        return { error: e.message };
-    }
-}
-
-// Plot Class
-class Plot {
-    constructor(x, y) {
-        this.x = x; this.y = y; this.tilled = false; this.moisture = 0;
-        this.snippet = null; this.compileTimer = 0; this.stage = 0; // 0=empty, 1=seedling, 2=sprout, 3=mature, 4=overgrown
-        this.watered = 0;
-    }
-    update(dt) {
-        if (this.stage === 4) return; // Overgrown, blocked
-        if (this.snippet && this.compileTimer > 0) {
-            const moistureMod = 1 - (this.moisture / 200);
-            this.compileTimer -= dt * moistureMod;
-            if (this.compileTimer <= 0) this.mature();
-        }
-        if (this.moisture > 0 && !this.snippet) this.moisture -= dt * 0.5;
-        if (this.snippet && this.stage < 4 && Date.now() - this.watered > 30000) {
-            this.stage = 4; // Overgrown from neglect
-        }
-    }
-    mature() {
-        this.stage = 3;
-        const result = compileSnippet(this.snippet.code);
-        if (result.success) {
-            resources.lp += 10;
-            resources.cycles += 5;
-            spawnParticles(this.x, this.y, '#00d9ff', 10);
-            playSound(800, 'sine', 0.2);
-        } else {
-            spawnParticles(this.x, this.y, '#ff4444', 5);
-            playSound(100, 'sawtooth', 0.3);
-        }
-        this.watered = Date.now();
-    }
-    draw(ctx) {
-        const sx = this.x * TILE, sy = this.y * TILE;
-        // Soil
-        ctx.fillStyle = this.tilled ? '#8b6f47' : '#5c4033';
-        ctx.fillRect(sx, sy, TILE, TILE);
-        // Moisture
-        if (this.moisture > 0) {
-            ctx.fillStyle = `rgba(0,100,200,${this.moisture/200})`;
-            ctx.fillRect(sx, sy, TILE, TILE);
-        }
-        // Plant
-        if (this.snippet && this.stage > 0) {
-            const colors = ['#50fa7b', '#f1fa8c', '#ff79c6', '#bd93f9'];
-            ctx.fillStyle = colors[this.stage - 1];
-            const h = this.stage * 8;
-            ctx.fillRect(sx + 12, sy + 16 - h, 8, h);
-            // Code glyph
-            ctx.fillStyle = '#fff';
-            ctx.font = '8px monospace';
-            ctx.fillText(this.snippet.code.substring(0, 3), sx + 4, sy + 12);
-        }
-        // Compile timer
-        if (this.snippet && this.compileTimer > 0) {
-            const pct = this.compileTimer / 8;
-            ctx.strokeStyle = '#00d9ff';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.arc(sx + 16, sy + 16, 14, -Math.PI/2, -Math.PI/2 + Math.PI*2*(1-pct));
-            ctx.stroke();
-        }
-    }
-}
-
-// Init
-function init() {
-    resizeCanvas();
-    for (let y = 0; y < GRID_ROWS; y++) {
-        grid[y] = [];
-        for (let x = 0; x < GRID_COLS; x++) {
-            grid[y][x] = new Plot(x, y);
-        }
-    }
-    loop();
-}
-
-function resizeCanvas() {
-    const container = document.getElementById('game-container');
-    const w = window.innerWidth, h = window.innerHeight;
-    const ratio = Math.min(w / 1280, h / 720);
-    canvas.width = 1280; canvas.height = 720;
-    canvas.style.width = (1280 * ratio) + 'px';
-    canvas.style.height = (720 * ratio) + 'px';
-}
-
-// Input
-window.addEventListener('keydown', e => {
-    if (e.key === 'w' || e.key === 'ArrowUp') input.up = true;
-    if (e.key === 's' || e.key === 'ArrowDown') input.down = true;
-    if (e.key === 'a' || e.key === 'ArrowLeft') input.left = true;
-    if (e.key === 'd' || e.key === 'ArrowRight') input.right = true;
-    if (e.key === 'e') togglePlantMode();
-    if (e.key === '1') useTool(0);
-    if (e.key === '2') useTool(1);
-    if (e.key === '3') useTool(2);
-    if (e.key === '4') useTool(3);
-    if (e.key === '5') useTool(4);
-    initAudio();
-});
-window.addEventListener('keyup', e => {
-    if (e.key === 'w' || e.key === 'ArrowUp') input.up = false;
-    if (e.key === 's' || e.key === 'ArrowDown') input.down = false;
-    if (e.key === 'a' || e.key === 'ArrowLeft') input.left = false;
-    if (e.key === 'd' || e.key === 'ArrowRight') input.right = false;
-});
-
-function togglePlantMode() {
-    farmer.plantMode = !farmer.plantMode;
-    document.getElementById('left-panel').classList.toggle('hidden', !farmer.plantMode);
-}
-
-function useTool(tool) {
-    const gx = Math.floor(farmer.x / TILE);
-    const gy = Math.floor(farmer.y / TILE);
-    const plot = grid[gy]?.[gx];
-    if (!plot) return;
-    if (tool === 0) { // Hoe
-        plot.tilled = !plot.tilled;
-        if (plot.tilled) plot.moisture = 50;
-    }
-    if (tool === 1 && plot.tilled) { // Water
-        plot.moisture = Math.min(100, plot.moisture + 25);
-        plot.watered = Date.now();
-        spawnParticles(gx * TILE, gy * TILE, '#4488ff', 5);
-        playSound(400, 'sine', 0.1);
-    }
-    if (tool === 2 && plot.tilled) { // Fertilize
-        plot.moisture = Math.min(100, plot.moisture + 30);
-    }
-    if (tool === 3) { // Debug
-        if (plot.snippet && plot.stage === 0) {
-            const res = compileSnippet(plot.snippet.code);
-            if (res.error) {
-                resources.debug--;
-                spawnParticles(gx * TILE, gy * TILE, '#ffb86c', 8);
-            }
-        }
-    }
-    if (tool === 4 && plot.stage === 3) { // Harvest
-        plot.snippet = null; plot.stage = 0; plot.moisture = 50;
-        resources.lp += 15;
-        spawnParticles(gx * TILE, gy * TILE, '#50fa7b', 15);
-        playSound(600, 'sine', 0.15);
-    }
-}
-
-// Physics
-function updateFarmer(dt) {
-    if (farmer.plantMode) { farmer.vx = 0; farmer.vy = 0; return; }
-    let ax = 0, ay = 0;
-    if (input.up) ay = -0.8;
-    if (input.down) ay = 0.8;
-    if (input.left) ax = -0.8;
-    if (input.right) ax = 0.8;
-    
-    // Diagonal normalization
-    if (ax !== 0 && ay !== 0) { ax /= Math.SQRT2; ay /= Math.SQRT2; }
-    
-    farmer.vx += ax;
-    farmer.vy += ay;
-    farmer.vx *= 0.95; // Friction
-    farmer.vy *= 0.95;
-    
-    // Max velocity
-    const maxV = 4;
-    const speed = Math.sqrt(farmer.vx * farmer.vx + farmer.vy * farmer.vy);
-    if (speed > maxV) { farmer.vx = (farmer.vx/speed)*maxV; farmer.vy = (farmer.vy/speed)*maxV; }
-    
-    // Collision
-    const newX = farmer.x + farmer.vx;
-    const newY = farmer.y + farmer.vy;
-    const gx = Math.floor(newX / TILE);
-    const gy = Math.floor(newY / TILE);
-    
-    if (gx >= 0 && gx < GRID_COLS && gy >= 0 && gy < GRID_ROWS) {
-        const plot = grid[gy][gx];
-        if (!plot.tilled || (plot.snippet && plot.stage < 3)) {
-            // Blocked by untilled or growing plant
-        } else {
-            farmer.x = newX;
-            farmer.y = newY;
-        }
-    }
-    
-    farmer.x = Math.max(16, Math.min(GRID_COLS * TILE - 16, farmer.x));
-    farmer.y = Math.max(16, Math.min(GRID_ROWS * TILE - 16, farmer.y));
-    
-    // Planting
-    if (input.up && grid[gy]?.[gx]?.tilled && !grid[gy][gx].snippet && resources.lp >= 2) {
-        const snippet = snippets[0]; // Simple default
-        grid[gy][gx].snippet = snippet;
-        grid[gy][gx].compileTimer = 8;
-        grid[gy][gx].stage = 1;
-        resources.lp -= snippet.cp;
-        playSound(200, 'square', 0.1);
-    }
-}
-
-// Particles
-function spawnParticles(x, y, color, count) {
-    for (let i = 0; i < count; i++) {
-        particles.push({
-            x, y, vx: (Math.random()-0.5)*4, vy: -Math.random()*3-1,
-            life: 30 + Math.random()*20, color, size: 2 + Math.random()*3
-        });
-    }
-}
-
-function updateParticles() {
-    for (let i = particles.length - 1; i >= 0; i--) {
-        const p = particles[i];
-        p.x += p.vx; p.y += p.vy; p.vy += 0.1;
-        p.life--;
-        if (p.life <= 0) particles.splice(i, 1);
-    }
-}
-
-// Day/Night
-function updateDayNight(dt) {
-    dayTime += dt * 0.0001; // 10 min real time = 1 day
-    if (dayTime > 1) dayTime = 0;
-}
-
-// Render
-function draw() {
-    // Clear
-    ctx.fillStyle = '#1a1b26';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    
-    // Day/Night overlay
-    const nightAlpha = Math.sin(dayTime * Math.PI) * 0.3;
-    ctx.fillStyle = `rgba(20,20,50,${nightAlpha})`;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    
-    // Grid
-    for (let y = 0; y < GRID_ROWS; y++) {
-        for (let x = 0; x < GRID_COLS; x++) {
-            grid[y][x].draw(ctx);
-        }
-    }
-    
-    // Farmer
-    ctx.fillStyle = '#f8f8f2';
-    ctx.fillRect(farmer.x - 8, farmer.y - 8, 16, 16);
-    // Eyes
-    ctx.fillStyle = '#00d9ff';
-    ctx.fillRect(farmer.x + (farmer.vx > 0 ? 2 : -2), farmer.y - 4, 3, 3);
-    
-    // Particles
-    particles.forEach(p => {
-        ctx.globalAlpha = p.life / 50;
-        ctx.fillStyle = p.color;
-        ctx.fillRect(p.x - p.size/2, p.y - p.size/2, p.size, p.size);
-    });
-    ctx.globalAlpha = 1;
-    
-    // Update UI
-    document.getElementById('lp').textContent = resources.lp;
-    document.getElementById('debug').textContent = resources.debug;
-    document.getElementById('day').textContent = Math.floor(dayTime * 10) + 1;
-    const elapsed = Math.floor((Date.now() - speedrunStart) / 1000);
-    document.getElementById('speedrun').textContent = `${String(Math.floor(elapsed/60)).padStart(2,'0')}:${String(elapsed%60).padStart(2,'0')}`;
-}
-
-// Main Loop
+let money = 0;
+let highScore = parseInt(localStorage.getItem('harvestHarmonyHighScore')) || 0;
+let cropCount = 0;
+let selectedSeed = 'corn';
+let isMusicOn = false;
+let musicType = 'pop';
+let musicTimer = 0;
+let musicCooldown = 0;
+const MUSIC_COOLDOWN_MAX = 60000; // 1 minute cooldown
+let gameTime = 0;
+let startTime = Date.now();
 let lastTime = 0;
-function loop(timestamp) {
-    const dt = timestamp - lastTime;
-    lastTime = timestamp;
-    updateFarmer(dt);
-    updateParticles();
-    updateDayNight(dt);
-    // Update plots
-    for (let y = 0; y < GRID_ROWS; y++) {
-        for (let x = 0; x < GRID_COLS; x++) {
-            grid[y][x].update(dt);
-        }
-    }
-    draw();
-    requestAnimationFrame(loop);
+let keys = {};
+let touchStart = null;
+
+// Audio context
+let audioCtx = null;
+function initAudio() {
+  if (!audioCtx) {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+  return audioCtx;
 }
 
-// Save High Score
-window.addEventListener('beforeunload', () => {
-    if (resources.lp > highScore) {
-        localStorage.setItem('codefarmer_hs', resources.lp.toString());
+// Sound effects using Web Audio API
+function playTone(frequency, duration, type = 'sine', volume = 0.3) {
+  const ctx = initAudio();
+  const oscillator = ctx.createOscillator();
+  const gain = ctx.createGain();
+  oscillator.type = type;
+  oscillator.frequency.value = frequency;
+  gain.gain.value = volume;
+  oscillator.connect(gain);
+  gain.connect(ctx.destination);
+  oscillator.start();
+  oscillator.stop(ctx.currentTime + duration);
+}
+
+function playPlantSound() { playTone(440, 0.1, 'triangle', 0.2); }
+function playHarvestSound() { playTone(880, 0.15, 'square', 0.2); }
+function playWaterSound() { playTone(220, 0.2, 'sine', 0.15); }
+function playMusicLoop(genre) {
+  if (!audioCtx) return;
+  // Simple procedural music loops
+  const baseFreq = { pop: 440, rock: 220, jazz: 330, classical: 523 }[genre];
+  const interval = setInterval(() => {
+    if (!isMusicOn) { clearInterval(interval); return; }
+    playTone(baseFreq * (1 + Math.random() * 0.5), 0.3, 'sine', 0.1);
+  }, 400);
+  return interval;
+}
+let musicInterval = null;
+
+// Crop types
+const CROP_TYPES = {
+  corn: { color: COLORS.corn, growthRate: 1, harvestValue: 10, stages: 5 },
+  tomato: { color: COLORS.tomato, growthRate: 0.8, harvestValue: 15, stages: 5 },
+  lettuce: { color: COLORS.lettuce, growthRate: 1.2, harvestValue: 8, stages: 4 }
+};
+
+// Initialize plots
+const plots = [];
+for (let y = 0; y < PLOTS_Y; y++) {
+  for (let x = 0; x < PLOTS_X; x++) {
+    plots.push({
+      x: x * PLOT_SIZE + PLOT_SIZE / 2,
+      y: y * PLOT_SIZE + PLOT_SIZE / 2,
+      occupied: false,
+      crop: null
+    });
+  }
+}
+
+// UI Setup
+function setupUI() {
+  uiOverlay.innerHTML = `
+    <div class="hud" id="top-left">
+      <div>Money: $<span id="money">${money}</span></div>
+      <div>High Score: $<span id="highScore">${highScore}</span></div>
+      <div>Crops: <span id="cropCount">${cropCount}</span></div>
+      <div>Tool: <span id="tool">🌱</span></div>
+    </div>
+    <div class="hud" id="top-center">
+      <div class="speedrun-timer" id="timer">00:00.00</div>
+      <div>
+        <button id="musicPlay" onclick="toggleMusic()">▶ Music</button>
+        <button id="musicPause" onclick="pauseMusic()" disabled>⏸ Pause</button>
+        <select class="select-genre" id="genreSelect" onchange="changeGenre(this.value)">
+          <option value="pop">Pop</option>
+          <option value="rock">Rock</option>
+          <option value="jazz">Jazz</option>
+          <option value="classical">Classical</option>
+        </select>
+        <input type="range" id="volume" min="0" max="100" value="40" oninput="setVolume(this.value)">
+      </div>
+    </div>
+    <div class="hud" id="top-right">
+      <div>Seed: <select id="seedSelect" onchange="changeSeed(this.value)">
+        <option value="corn">Corn</option>
+        <option value="tomato">Tomato</option>
+        <option value="lettuce">Lettuce</option>
+      </select></div>
+    </div>
+    <div class="hud" id="bottom-center">
+      <button onclick="plantSeed()">Plant Seed</button>
+      <button onclick="waterCrops()">Water</button>
+      <button onclick="harvestCrops()">Harvest</button>
+    </div>
+    <div class="hud" id="right-panel">
+      <h3>Inventory</h3>
+      <div class="inventory-item">Plow: <span id="invPlow">1</span></div>
+      <div class="inventory-item">Shears: <span id="invShears">1</span></div>
+      <div class="inventory-item">Watering Can: <span id="invWater">1</span></div>
+      <div class="inventory-item">Corn: <span id="invCorn">0</span></div>
+      <div class="inventory-item">Tomato: <span id="invTomato">0</span></div>
+      <div class="inventory-item">Lettuce: <span id="invLettuce">0</span></div>
+      <div class="progress-bar"><div class="progress-fill" id="progressFill" style="width: 0%"></div></div>
+      <div>Next Level: <span id="levelProgress">0%</span></div>
+    </div>
+  `;
+}
+
+// Input handling
+window.addEventListener('keydown', e => keys[e.code] = true);
+window.addEventListener('keyup', e => keys[e.code] = false);
+canvas.addEventListener('pointerdown', e => {
+  touchStart = { x: e.clientX, y: e.clientY };
+  // Plant seed on tap if not on UI
+  const rect = canvas.getBoundingClientRect();
+  const x = (e.clientX - rect.left) * (canvas.width / rect.width);
+  const y = (e.clientY - rect.top) * (canvas.height / rect.height);
+  if (x > 0 && x < FIELD_W && y > 0 && y < FIELD_H) {
+    plantSeedAt(x, y);
+  }
+});
+canvas.addEventListener('pointermove', e => {
+  if (touchStart) {
+    // Swipe detection for movement
+    const dx = e.clientX - touchStart.x;
+    const dy = e.clientY - touchStart.y;
+    if (Math.abs(dx) > Math.abs(dy)) {
+      keys[dx > 0 ? 'ArrowRight' : 'ArrowLeft'] = true;
+      setTimeout(() => keys[dx > 0 ? 'ArrowRight' : 'ArrowLeft'] = false, 100);
+    } else {
+      keys[dy > 0 ? 'ArrowDown' : 'ArrowUp'] = true;
+      setTimeout(() => keys[dy > 0 ? 'ArrowDown' : 'ArrowUp'] = false, 100);
     }
+    touchStart = null;
+  }
 });
 
-window.addEventListener('resize', resizeCanvas);
-init();
+// Game loop
+function gameLoop(timestamp) {
+  const dt = timestamp - lastTime;
+  lastTime = timestamp;
+  gameTime += dt;
+  
+  update(dt);
+  render();
+  requestAnimationFrame(gameLoop);
+}
+
+function update(dt) {
+  // Player physics
+  const ACCEL = 0.8;
+  const MAX_SPEED = 5;
+  const FRICTION = 0.15;
+  const GRAVITY = 0.05;
+  const JUMP_FORCE = 12;
+
+  let ax = 0, ay = 0;
+  if (keys['ArrowLeft'] || keys['KeyA']) ax -= ACCEL;
+  if (keys['ArrowRight'] || keys['KeyD']) ax += ACCEL;
+  if (keys['ArrowUp'] || keys['KeyW']) ay -= ACCEL;
+  if (keys['ArrowDown'] || keys['KeyS']) ay += ACCEL;
+  if ((keys['Space'] || keys['KeyW']) && player.grounded) {
+    player.vy = -JUMP_FORCE;
+    player.grounded = false;
+  }
+
+  player.vx += ax;
+  player.vy += ay;
+  player.vx *= (1 - FRICTION);
+  player.vy *= (1 - FRICTION);
+  
+  // Clamp speed
+  const speed = Math.sqrt(player.vx * player.vx + player.vy * player.vy);
+  if (speed > MAX_SPEED) {
+    player.vx = (player.vx / speed) * MAX_SPEED;
+    player.vy = (player.vy / speed) * MAX_SPEED;
+  }
+
+  player.x += player.vx;
+  player.y += player.vy;
+
+  // Gravity
+  if (!player.grounded) {
+    player.vy += GRAVITY;
+  }
+
+  // Boundaries
+  if (player.x < 0) { player.x = 0; player.vx = 0; }
+  if (player.x > FIELD_W - player.width) { player.x = FIELD_W - player.width; player.vx = 0; }
+  if (player.y < 0) { player.y = 0; player.vy = 0; player.grounded = true; }
+  if (player.y > FIELD_H - player.height) { player.y = FIELD_H - player.height; player.vy = 0; player.grounded = true; }
+
+  // Music timer
+  if (isMusicOn) {
+    musicTimer -= dt;
+    if (musicTimer <= 0) {
+      pauseMusic();
+    }
+  }
+  if (musicCooldown > 0) musicCooldown -= dt;
+
+  // Crop growth
+  crops.forEach(crop => {
+    let multiplier = 1;
+    if (isMusicOn) {
+      const dx = crop.x - (player.x + player.width/2);
+      const dy = crop.y - (player.y + player.height/2);
+      const dist = Math.sqrt(dx*dx + dy*dy);
+      if (dist < MUSIC_RADIUS) {
+        const genreMult = { pop: 1.25, rock: 1.5, jazz: 1.3, classical: 1.2 }[musicType];
+        multiplier = genreMult;
+      }
+    }
+    crop.growth += crop.type.growthRate * multiplier * dt / 3600000; // per hour -> per ms
+    if (crop.growth >= crop.type.stages) {
+      crop.growth = crop.type.stages;
+      crop.mature = true;
+    }
+  });
+
+  // Particles
+  particles.forEach((p, i) => {
+    p.x += p.vx;
+    p.y += p.vy;
+    p.life -= dt;
+    if (p.life <= 0) particles.splice(i, 1);
+  });
+
+  // Update UI
+  updateUI();
+}
+
+function render() {
+  // Clear
+  ctx.fillStyle = COLORS.skyDay;
+  ctx.fillRect(0, 0, FIELD_W, FIELD_H);
+
+  // Draw grass background
+  ctx.fillStyle = COLORS.grass;
+  ctx.fillRect(0, 0, FIELD_W, FIELD_H);
+
+  // Draw plots
+  ctx.strokeStyle = '#555';
+  ctx.lineWidth = 1;
+  for (let y = 0; y < PLOTS_Y; y++) {
+    for (let x = 0; x < PLOTS_X; x++) {
+      ctx.strokeRect(x * PLOT_SIZE, y * PLOT_SIZE, PLOT_SIZE, PLOT_SIZE);
+    }
+  }
+
+  // Draw crops
+  crops.forEach(crop => {
+    drawCrop(crop);
+  });
+
+  // Draw player
+  ctx.fillStyle = COLORS.player;
+  ctx.fillRect(player.x, player.y, player.width, player.height);
+  // Player face
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(player.x + 8, player.y + 8, 6, 6);
+  ctx.fillRect(player.x + 18, player.y + 8, 6, 6);
+
+  // Draw music radius indicator
+  if (isMusicOn) {
+    ctx.strokeStyle = 'rgba(78, 205, 196, 0.5)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(player.x + player.width/2, player.y + player.height/2, MUSIC_RADIUS, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Draw particles
+  particles.forEach(p => {
+    ctx.fillStyle = p.color;
+    ctx.globalAlpha = p.life / p.maxLife;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  });
+}
+
+function drawCrop(crop) {
+  const stage = Math.floor(crop.growth);
+  const maxStage = crop.type.stages;
+  const progress = crop.growth / maxStage;
+  const centerX = crop.x;
+  const centerY = crop.y;
+  const size = 20 * progress;
+  
+  // Stem
+  ctx.strokeStyle = '#27ae60';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(centerX, centerY + 10);
+  ctx.lineTo(centerX, centerY - size);
+  ctx.stroke();
+
+  // Leaves/fruit based on type and stage
+  if (crop.type === CROP_TYPES.corn) {
+    if (stage >= 2) {
+      ctx.fillStyle = crop.type.color[Math.min(stage, 2)];
+      // Corn kernels
+      for (let i = 0; i < stage; i++) {
+        ctx.beginPath();
+        ctx.arc(centerX + (i%2===0?-5:5), centerY - size + i*5, 4, 0, Math.PI*2);
+        ctx.fill();
+      }
+    }
+  } else if (crop.type === CROP_TYPES.tomato) {
+    if (stage >= 3) {
+      ctx.fillStyle = crop.type.color[0];
+      ctx.beginPath();
+      ctx.arc(centerX, centerY - size, 8, 0, Math.PI*2);
+      ctx.fill();
+      // Shine
+      ctx.fillStyle = '#fff';
+      ctx.beginPath();
+      ctx.arc(centerX - 2, centerY - size - 2, 2, 0, Math.PI*2);
+      ctx.fill();
+    }
+  } else if (crop.type === CROP_TYPES.lettuce) {
+    ctx.fillStyle = crop.type.color[Math.min(stage, 2)];
+    for (let i = 0; i <= stage; i++) {
+      ctx.beginPath();
+      ctx.ellipse(centerX, centerY - size + i*3, 10 + i*2, 5, 0, 0, Math.PI*2);
+      ctx.fill();
+    }
+  }
+
+  // Mature indicator
+  if (crop.mature) {
+    ctx.fillStyle = '#f1c40f';
+    ctx.font = '16px Arial';
+    ctx.fillText('✨', centerX - 8, centerY - size - 10);
+  }
+}
+
+function updateUI() {
+  document.getElementById('money').textContent = money;
+  document.getElementById('highScore').textContent = highScore;
+  document.getElementById('cropCount').textContent = cropCount;
+  document.getElementById('tool').textContent = selectedSeed === 'corn' ? '🌽' : selectedSeed === 'tomato' ? '🍅' : '🥬';
+  
+  // Timer
+  const elapsed = Date.now() - startTime;
+  const mins = Math.floor(elapsed / 60000);
+  const secs = Math.floor((elapsed % 60000) / 1000);
+  const ms = Math.floor((elapsed % 1000) / 10);
+  document.getElementById('timer').textContent = 
+    `${mins.toString().padStart(2,'0')}:${secs.toString().padStart(2,'0')}.${ms.toString().padStart(2,'0')}`;
+
+  // Music buttons
+  document.getElementById('musicPlay').disabled = isMusicOn || musicCooldown > 0;
+  document.getElementById('musicPause').disabled = !isMusicOn;
+  
+  // Inventory
+  document.getElementById('invCorn').textContent = inventory.corn || 0;
+  document.getElementById('invTomato').textContent = inventory.tomato || 0;
+  document.getElementById('invLettuce').textContent = inventory.lettuce || 0;
+  
+  // Level progress (based on money)
+  const nextLevel = Math.floor(money / 100) * 100 + 100;
+  const progress = (money % 100) / 100 * 100;
+  document.getElementById('progressFill').style.width = progress + '%';
+  document.getElementById('levelProgress').textContent = Math.round(progress) + '%';
+}
+
+// Inventory
+const inventory = { corn: 0, tomato: 0, lettuce: 0 };
+
+// Actions
+function plantSeedAt(x, y) {
+  // Find nearest empty plot
+  let nearest = null;
+  let minDist = Infinity;
+  plots.forEach(plot => {
+    if (!plot.occupied) {
+      const dx = plot.x - x;
+      const dy = plot.y - y;
+      const dist = dx*dx + dy*dy;
+      if (dist < minDist) {
+        minDist = dist;
+        nearest = plot;
+      }
+    }
+  });
+  if (nearest) {
+    plantSeed(nearest);
+  }
+}
+
+function plantSeed(plot) {
+  if (!plot) {
+    // Find any empty plot
+    plot = plots.find(p => !p.occupied);
+  }
+  if (!plot) return;
+  
+  const crop = {
+    x: plot.x + (Math.random()-0.5)*10,
+    y: plot.y + (Math.random()-0.5)*10,
+    type: CROP_TYPES[selectedSeed],
+    growth: 0,
+    mature: false,
+    plot: plot
+  };
+  crops.push(crop);
+  plot.occupied = true;
+  plot.crop = crop;
+  playPlantSound();
+  spawnParticles(plot.x, plot.y, COLORS.particle[0], 5);
+}
+
+function waterCrops() {
+  crops.forEach(crop => {
+    if (!crop.mature) {
+      crop.growth += 0.5;
+      if (crop.growth > crop.type.stages) crop.growth = crop.type.stages;
+    }
+  });
+  playWaterSound();
+  spawnParticles(player.x + player.width/2, player.y + player.height/2, '#3498db', 10);
+}
+
+function harvestCrops() {
+  let harvested = 0;
+  crops = crops.filter(crop => {
+    if (crop.mature) {
+      const dx = crop.x - (player.x+ player.width/2);
+      const dy = crop.y - (player.y + player.height/2);
+      const dist = Math.sqrt(dx*dx + dy*dy);
+      if (dist < PLOT_SIZE * 1.5) { // harvest range
+        money += crop.type.harvestValue;
+        inventory[crop.type === CROP_TYPES.corn ? 'corn' : crop.type === CROP_TYPES.tomato ? 'tomato' : 'lettuce']++;
+        cropCount++;
+        crop.plot.occupied = false;
+        crop.plot.crop = null;
+        playHarvestSound();
+        spawnParticles(crop.x, crop.y, crop.type.color[0], 8);
+        harvested++;
+        return false; // remove from crops
+      }
+    }
+    return true;
+  });
+  if (harvested === 0) {
+    // No mature crops in range, maybe play a sound?
+  }
+}
+
+function spawnParticles(x, y, color, count) {
+  for (let i = 0; i < count; i++) {
+    particles.push({
+      x: x + (Math.random()-0.5)*20,
+      y: y + (Math.random()-0.5)*20,
+      vx: (Math.random()-0.5)*5,
+      vy: (Math.random()-0.5)*5 - 2,
+      size: Math.random()*4 + 2,
+      color: color,
+      life: 1000 + Math.random()*1000,
+      maxLife: 1000 + Math.random()*1000
+    });
+  }
+}
+
+function toggleMusic() {
+  if (musicCooldown > 0) return;
+  isMusicOn = true;
+  musicTimer = MUSIC_DURATION;
+  musicInterval = playMusicLoop(musicType);
+}
+
+function pauseMusic() {
+  isMusicOn = false;
+  if (musicInterval) {
+    clearInterval(musicInterval);
+    musicInterval = null;
+  }
+  musicCooldown = MUSIC_COOLDOWN_MAX;
+}
+
+function changeGenre(genre) {
+  musicType = genre;
+  if (isMusicOn) {
+    pauseMusic();
+    toggleMusic();
+  }
+}
+
+function setVolume(value) {
+  // Volume control would require a gain node on the audio context.
+  // For simplicity, we just adjust the volume in playTone calls.
+  // We could store a global volume multiplier.
+  window.masterVolume = value / 100;
+}
+
+function changeSeed(seed) {
+  selectedSeed = seed;
+}
+
+// The plantSeed function without argument (used by UI button) finds an empty plot near player
+function plantSeed() {
+  // Find nearest empty plot to player
+  let nearest = null;
+  let minDist = Infinity;
+  plots.forEach(plot => {
+    if (!plot.occupied) {
+      const dx = plot.x - (player.x + player.width/2);
+      const dy = plot.y - (player.y + player.height/2);
+      const dist = dx*dx + dy*dy;
+      if (dist < minDist) {
+        minDist = dist;
+        nearest = plot;
+      }
+    }
+  });
+  if (nearest) {
+    plantSeed(nearest);
+  }
+}
+
+// Initialize
+setupUI();
+requestAnimationFrame(gameLoop);
+
+// Handle window resize
+window.addEventListener('resize', () => {
+  // Canvas size is fixed, but CSS handles scaling
+});
+
+// Prevent context menu on canvas
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+// Expose functions to global scope for inline event handlers
+window.toggleMusic = toggleMusic;
+window.pauseMusic = pauseMusic;
+window.changeGenre = changeGenre;
+window.setVolume = setVolume;
+window.changeSeed = changeSeed;
+window.plantSeed = plantSeed;
+window.waterCrops = waterCrops;
+window.harvestCrops = harvestCrops;
+window.plantSeedAt = plantSeedAt;
