@@ -17934,5 +17934,11 @@ FAMOUS_IDEAS = [
     "Star Wars style light sabers combat in 2D.",
     "Puzzle relay race where pass tokens between players.",
     "Fairy tale forest where help woodland sprites.",
-    "Final boss battle where combine powers to defeat."
+    "Final boss battle where combine powers to defeat.",
+    "A maze runner where the walls close in over time.",
+    "A tetris game where pieces are irregular 3D shapes projected 2D.",
+    "A runner where you must dodge falling letters to spell words.",
+    "A space invaders where shields have hitpoints.",
+    "A fighting game where moves are drawn on the screen.",
+    "A breakout where paddles can split into 3."
 ]
