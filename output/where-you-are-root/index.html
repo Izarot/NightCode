@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>AquaRadix - Root-Finding Water</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💧</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+  <style>
+    *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+    body{background:#0a0f1a;overflow:hidden;font-family:'Inter',sans-serif;color:#e0f0ff;touch-action:none}
+    #gameCanvas{display:block;position:fixed;top:0;left:0;width:100vw;height:100vh;background:radial-gradient(ellipse at center, #0d1b2a 0%, #05080f 100%)}
+    #hud{position:fixed;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:10;font-size:14px}
+    .hud-panel{background:rgba(0,10,20,0.7);border:1px solid rgba(100,200,255,0.2);border-radius:8px;padding:8px 12px;backdrop-filter:blur(4px)}
+    #timer{position:absolute;top:16px;right:16px;font-size:28px;font-weight:700;font-variant-numeric:tabular-nums;text-shadow:0 0 8px #00f3ff,0 0 16px #0066aa;color:#fff}
+    #waterBar{position:absolute;top:16px;left:16px;width:200px;height:18px}
+    #waterFill{height:100%;border-radius:6px;background:linear-gradient(90deg,#00f3ff,#00b4d8,#ffaa00,#ff3300);transition:width 0.2s ease-out;box-shadow:0 0 10px #00f3ff}
+    #waterLabel{position:absolute;top:0;left:0;width:100%;text-align:center;line-height:18px;font-weight:600;font-size:11px;text-shadow:0 0 4px #000;pointer-events:none}
+    #rootsHUD{position:absolute;top:16px;right:160px;display:flex;flex-direction:column;gap:6px}
+    .root-node{width:22px;height:22px;border:2px solid #668;border-radius:50%;background:rgba(0,0,0,0.5);transition:all 0.3s;box-shadow:0 0 0 0 transparent}
+    .root-node.active{background:#ffd700;border-color:#ffd700;box-shadow:0 0 12px #ffd700,0 0 24px #ff8800;animation:pulse 1.5s infinite}
+    @keyframes pulse{50%{transform:scale(1.1);box-shadow:0 0 16px #ffd700,0 0 32px #ff8800}}
+    #abilitiesHUD{position:absolute;bottom:16px;left:50%;transform:translateX(-50%);display:flex;gap:12px}
+    .ability{position:relative;width:48px;height:48px;border-radius:50%;background:rgba(0,10,20,0.8);border:2px solid #468;display:flex;align-items:center;justify-content:center;font-size:22px;cursor:pointer;transition:transform 0.1s}
+    .ability:active{transform:scale(0.95)}
+    .ability.cooldown{opacity:0.4;filter:grayscale(1)}
+    .ability.ready{animation:pop 0.5s ease-out}
+    @keyframes pop{0%{transform:scale(1)}50%{transform:scale(1.2)}100%{transform:scale(1)}}
+    .cd-ring{position:absolute;top:-2px;left:-2px;right:-2px;bottom:-2px;border-radius:50%;border:3px solid transparent;border-top-color:#00f3ff;animation:spin 1s linear infinite;opacity:0}
+    .ability.cooldown .cd-ring{opacity:1}
+    @keyframes spin{to{transform:rotate(360deg)}}
+    #progressHUD{position:absolute;bottom:80px;left:50%;transform:translateX(-50%);text-align:center;white-space:nowrap;opacity:0;transition:opacity 0.3s}
+    #progressHUD.visible{opacity:1}
+    #highScore{position:absolute;top:60px;right:16px;font-size:12px;color:#8af;opacity:0.8}
+    @media (max-width:600px){#timer{font-size:20px;top:8px;right:8px}#waterBar{width:140px;top:8px;left:8px}#rootsHUD{right:70px;top:8px}.root-node{width:18px;height:18px}.ability{width:40px;height:40px;font-size:18px}#abilitiesHUD{gap:8px}}
+  </style>
+</head>
+<body>
+  <canvas id="gameCanvas"></canvas>
+  <div id="hud">
+    <div id="timer">00:00.00</div>
+    <div id="highScore">BEST: 00:00.00</div>
+    <div id="waterBar" class="hud-panel"><div id="waterFill" style="width:100%"></div><div id="waterLabel">WATER: 100%</div></div>
+    <div id="rootsHUD"></div>
+    <div id="progressHUD" class="hud-panel">ROOTS: 0/5 | PUZZLE: ACTIVE</div>
+    <div id="abilitiesHUD">
+      <div class="ability" data-key="q" title="Ice Form (Q)">❄<div class="cd-ring"></div></div>
+      <div class="ability" data-key="e" title="Vapor Ascend (E)">⬆<div class="cd-ring"></div></div>
+      <div class="ability" data-key="r" title="Pressure Pulse (R)">⚡<div class="cd-ring"></div></div>
+    </div>
+  </div>
+  <script src="game.js"></script>
+</body>
+</html>
