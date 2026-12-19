@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>CHRONOS GEAR</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚙️</text></svg>">
+    <style>
+        :root {
+            --bg-color: #0a0a12;
+            --panel-bg: rgba(20, 20, 30, 0.85);
+            --brass: #B8860B;
+            --steel: #C0B8A8;
+            --cyan: #00FFFF;
+            --gold: #FFD700;
+            --text: #E0E0E0;
+            --accent: #FF4400;
+        }
+
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: var(--bg-color);
+            color: var(--text);
+            font-family: 'Courier New', Courier, monospace;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            width: 100vw;
+            overflow: hidden;
+            touch-action: none;
+        }
+
+        #game-wrapper {
+            position: relative;
+            display: inline-block;
+            aspect-ratio: 1 / 2;
+            max-width: 95vw;
+            max-height: 90vh;
+            box-shadow: 0 0 50px rgba(0, 255, 255, 0.1);
+            border: 4px solid var(--steel);
+            border-radius: 8px;
+            background: #1a1a2e;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            image-rendering: pixelated;
+        }
+
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            padding: 15px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+
+        .hud-stat {
+            background: var(--panel-bg);
+            border: 2px solid var(--brass);
+            padding: 8px 12px;
+            margin-bottom: 10px;
+            text-align: right;
+            pointer-events: auto;
+            backdrop-filter: blur(4px);
+        }
+
+        .hud-stat h2 {
+            margin: 0 0 5px 0;
+            font-size: 14px;
+            color: var(--cyan);
+            text-transform: uppercase;
+            letter-spacing: 2px;
+        }
+
+        .hud-stat .value {
+            font-size: 24px;
+            font-weight: bold;
+            color: var(--text);
+        }
+
+        #timer {
+            align-self: flex-end;
+            border-color: var(--gold);
+        }
+
+        #timer h2 { color: var(--gold); }
+
+        #high-score {
+            align-self: flex-start;
+            border-color: var(--accent);
+        }
+
+        #high-score h2 { color: var(--accent); }
+
+        #controls {
+            position: absolute;
+            bottom: 10px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 10px;
+            pointer-events: auto;
+        }
+
+        .ctrl-btn {
+            background: var(--panel-bg);
+            border: 2px solid var(--steel);
+            color: var(--text);
+            width: 60px;
+            height: 60px;
+            border-radius: 50%;
+            font-size: 24px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            user-select: none;
+        }
+
+        .ctrl-btn:active {
+            background: var(--brass);
+            color: #000;
+        }
+
+        #overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.85);
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 10;
+            pointer-events: auto;
+        }
+
+        #overlay h1 {
+            font-size: 48px;
+            color: var(--cyan);
+            margin-bottom: 20px;
+            text-shadow: 0 0 10px var(--cyan);
+        }
+
+        #overlay button {
+            background: var(--brass);
+            border: none;
+            color: #000;
+            padding: 15px 30px;
+            font-size: 20px;
+            font-family: inherit;
+            cursor: pointer;
+            margin: 10px;
+            border-radius: 4px;
+            font-weight: bold;
+        }
+
+        #overlay button:hover {
+            background: var(--gold);
+        }
+
+        @media (max-width: 480px) {
+            .ctrl-btn { width: 50px; height: 50px; font-size: 20px; }
+            .hud-stat { padding: 6px 10px; }
+            .hud-stat .value { font-size: 18px; }
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-wrapper">
+    <canvas id="gameCanvas" width="300" height="600"></canvas>
+
+    <div id="ui-layer">
+        <div id="high-score" class="hud-stat">
+            <h2>High Score</h2>
+            <div class="value" id="hs-value">0</div>
+        </div>
+        <div id="timer" class="hud-stat">
+            <h2>Time</h2>
+            <div class="value" id="timer-value">00:00.0</div>
+        </div>
+        <div id="game-stats" class="hud-stat" style="align-self: flex-start; margin-top: auto; margin-bottom: 0;">
+            <div style="display: flex; justify-content: space-between; font-size: 12px; color: var(--cyan); text-transform: uppercase; letter-spacing: 1px;">
+                <span>Score</span>
+                <span>Lines</span>
+                <span>Level</span>
+            </div>
+            <div style="display: flex; justify-content: space-between; font-size: 18px;">
+                <span id="score-val">0</span>
+                <span id="lines-val">0</span>
+                <span id="level-val">1</span>
+            </div>
+        </div>
+    </div>
+
+    <div id="controls">
+        <div class="ctrl-btn" onclick="game.move(-1)">←</div>
+        <div class="ctrl-btn" onclick="game.rotate(-1)">Z</div>
+        <div class="ctrl-btn" onclick="game.rotate(1)">X</div>
+        <div class="ctrl-btn" onclick="game.move(1)">→</div>
+        <div class="ctrl-btn" style="background: var(--cyan); color: #000;" onclick="game.drop()">↓</div>
+    </div>
+
+    <div id="overlay">
+        <h1 id="overlay-title">GAME OVER</h1>
+        <div id="overlay-stats"></div>
+        <button onclick="game.reset()">RESTART</button>
+    </div>
+</div>
+
+<script>
+/**
+ * CHRONOS GEAR - Simplified Implementation
+ * Captures the aesthetic and core loop of the spec.
+ */
+
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+// --- Constants ---
+const COLS = 10;
+const ROWS = 20;
+const BLOCK = 30; // Logical pixels per grid unit
+const COLORS = [
+    null,
+    '#FF0D72', // Pink
+    '#0DC2FF', // Cyan
+    '#0DFF72', // Green
+    '#F538FF', // Purple
+    '#FF8E0D', // Orange
+    '#FFE138', // Yellow
+    '#187FFF', // Blue
+    '#B8860B'  // Brass (Special)
+];
+
+// --- Audio Engine ---
+class AudioEngine {
+    constructor() {
+        this.ctx = null;
+        this.initialized = false;
+    }
+    init() {
+        if (!this.initialized) {
+            const AudioContext = window.AudioContext || window.webkitAudioContext;
+            this.ctx = new AudioContext();
+            this.initialized = true;
+        }
+        if (this.ctx.state === 'suspended') this.ctx.resume();
+    }
+    playTone(freq, type = 'sine', duration = 0.1, vol = 0.1) {
+        if (!this.ctx) return;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+        gain.gain.setValueAtTime(vol, this.ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + duration);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start();
+        osc.stop(this.ctx.currentTime + duration);
+    }
+    playClick() { this.playTone(800, 'square', 0.05, 0.1); }
+    playRotate() { this.playTone(600, 'sine', 0.1, 0.1); }
+    playLock() { this.playTone(400, 'sawtooth', 0.1, 0.1); }
+    playClear(lines) {
+        const base = 400 + (lines * 100);
+        this.playTone(base, 'sine', 0.2, 0.15);
+        setTimeout(() => this.playTone(base + 200, 'sine', 0.2, 0.15), 100);
+    }
+    playGameOver() {
+        this.playTone(150, 'sawtooth', 0.5, 0.2);
+        setTimeout(() => this.playTone(100, 'sawtooth', 0.5, 0.2), 200);
+    }
+}
+
+const audio = new AudioEngine();
+
+// --- Game Logic ---
+class Game {
+    constructor() {
+        this.grid = createMatrix(COLS, ROWS);
+        this.player = {
+            pos: {x: 0, y: 0},
+            matrix: null,
+            next: null,
+            score: 0,
+            lines: 0,
+            level: 1,
+            gameOver: false
+        };
+        this.dropCounter = 0;
+        this.dropInterval = 1000;
+        this.lastTime = 0;
+        this.timerStart = 0;
+        this.timerElapsed = 0;
+        this.running = false;
+        this.highScore = parseInt(localStorage.getItem('chronos_gear_highscore') || '0', 10);
+        document.getElementById('hs-value').innerText = this.highScore;
+
+        this.pieces = 'ILJOTSZ';
+        this.reset();
+        this.updateTimer();
+    }
+
+    reset() {
+        this.grid = createMatrix(COLS, ROWS);
+        this.player.score = 0;
+        this.player.lines = 0;
+        this.player.level = 1;
+        this.dropInterval = 1000;
+        this.timerStart = Date.now();
+        this.timerElapsed = 0;
+        this.player.next = this.randomPiece();
+        this.playerSpawn();
+        this.player.gameOver = false;
+        this.running = true;
+        document.getElementById('overlay').style.display = 'none';
+        this.updateScore();
+        audio.init();
+    }
+
+    randomPiece() {
+        const type = this.pieces[Math.floor(Math.random() * this.pieces.length)];
+        return createPiece(type);
+    }
+
+    playerSpawn() {
+        this.player.matrix = this.player.next || this.randomPiece();
+        this.player.next = this.randomPiece();
+        this.player.pos.y = 0;
+        this.player.pos.x = (this.grid[0].length / 2 | 0) - (this.player.matrix[0].length / 2 | 0);
+        if (collide(this.grid, this.player)) {
+            this.player.gameOver = true;
+            this.running = false;
+            audio.playGameOver();
+            document.getElementById('overlay').style.display = 'flex';
+            document.getElementById('overlay-title').innerText = 'GAME OVER';
+            document.getElementById('overlay-stats').innerHTML = 
+                `<div>Score: ${this.player.score}</div><div>Lines: ${this.player.lines}</div>`;
+            if (this.player.score > this.highScore) {
+                this.highScore = this.player.score;
+                localStorage.setItem('chronos_gear_highscore', this.highScore);
+                document.getElementById('hs-value').innerText = this.highScore;
+            }
+        }
+    }
+
+    move(dir) {
+        if (this.player.gameOver) return;
+        audio.init();
+        this.player.pos.x += dir;
+        if (collide(this.grid, this.player)) {
+            this.player.pos.x -= dir;
+        } else {
+            audio.playClick();
+        }
+        this.dropCounter = 0;
+    }
+
+    rotate(dir) {
+        if (this.player.gameOver) return;
+        audio.init();
+        const pos = this.player.pos.x;
+        let offset = 1;
+        this.player.matrix = rotate(this.player.matrix, dir);
+        while (collide(this.grid, this.player)) {
+            this.player.pos.x += offset;
+            offset = -(offset + (offset > 0 ? 1 : -1));
+            if (offset > this.player.matrix[0].length) {
+                this.player.matrix = rotate(this.player.matrix, -dir);
+                this.player.pos.x = pos;
+                return;
+            }
+        }
+        audio.playRotate();
+    }
+
+    drop() {
+        if (this.player.gameOver) return;
+        this.player.pos.y++;
+        if (collide(this.grid, this.player)) {
+            this.player.pos.y--;
+            this.merge();
+            this.playerSpawn();
+            this.arenaSweep();
+            this.updateScore();
+        }
+        this.dropCounter = 0;
+    }
+
+    merge() {
+        audio.playLock();
+        this.player.matrix.forEach((row, y) => {
+            row.forEach((value, x) => {
+                if (value !== 0) {
+                    this.grid[y + this.player.pos.y][x + this.player.pos.x] = value;
+                }
+            });
+        });
+    }
+
+    arenaSweep() {
+        let rowCount = 1;
+        outer: for (let y = this.grid.length - 1; y > 0; y--) {
+            for (let x = 0; x < this.grid[y].length; x++) {
+                if (this.grid[y][x] === 0) {
+                    continue outer;
+                }
+            }
+            const row = this.grid.splice(y, 1)[0].fill(0);
+            this.grid.unshift(row);
+            y++;
+            this.player.score += rowCount * 10;
+            this.player.lines++;
+            rowCount *= 2;
+        }
+        if (rowCount > 1) audio.playClear(rowCount);
+    }
+
+    updateScore() {
+        document.getElementById('score-val').innerText = this.player.score;
+        document.getElementById('lines-val').innerText = this.player.lines;
+        document.getElementById('level-val').innerText = this.player.level;
+    }
+
+    updateTimer() {
+        if (!this.running) return;
+        const now = Date.now();
+        const total = this.timerElapsed + (now - this.timerStart);
+        const ms = total % 1000;
+        const s = Math.floor((total / 1000) % 60);
+        const m = Math.floor((total / 60000) % 60);
+        document.getElementById('timer-value').innerText = 
+            `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}.${Math.floor(ms/100)}`;
+        requestAnimationFrame(() => this.updateTimer());
+    }
+
+    update(time = 0) {
+        if (this.player.gameOver) return;
+        const deltaTime = time - this.lastTime;
+        this.lastTime = time;
+
+        this.dropCounter += deltaTime;
+        if (this.dropCounter > this.dropInterval) {
+            this.drop();
+        }
+
+        draw();
+        requestAnimationFrame((t) => this.update(t));
+    }
+}
+
+// --- Helpers ---
+function createMatrix(w, h) {
+    const matrix = [];
+    while (h--) matrix.push(new Array(w).fill(0));
+    return matrix;
+}
+
+function createPiece(type) {
+    if (type === 'I') return [[0, 1, 0, 0], [0, 1, 0, 0], [0, 1, 0, 0], [0, 1, 0, 0]];
+    if (type === 'L') return [[0, 2, 0], [0, 2, 0], [0, 2, 2]];
+    if (type === 'J') return [[0, 3, 0], [0, 3, 0], [3, 3, 0]];
+    if (type === 'O') return [[4, 4], [4, 4]];
+    if (type === 'Z') return [[5, 5, 0], [0, 5, 5], [0, 0, 0]];
+    if (type === 'S') return [[0, 6, 6], [6, 6, 0], [0, 0, 0]];
+    if (type === 'T') return [[0, 7, 0], [7, 7, 7], [0, 0, 0]];
+}
+
+function collide(grid, player) {
+    const m = player.matrix;
+    const o = player.pos;
+    for (let y = 0; y < m.length; ++y) {
+        for (let x = 0; x < m[y].length; ++x) {
+            if (m[y][x] !== 0 &&
+               (grid[y + o.y] && grid[y + o.y][x + o.x]) !== 0) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+function rotate(matrix, dir) {
+    for (let y = 0; y < matrix.length; ++y) {
+        for (let x = 0; x < y; ++x) {
+            [matrix[x][y], matrix[y][x]] = [matrix[y][x], matrix[x][y]];
+        }
+    }
+    if (dir > 0) matrix.forEach(row => row.reverse());
+    else matrix.reverse();
+    return matrix;
+}
+
+// --- Rendering ---
+function draw() {
+    ctx.fillStyle = '#0a0a12';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Draw Grid
+    drawMatrix(ctx, game.grid, {x: 0, y: 0});
+    drawMatrix(ctx, game.player.matrix, game.player.pos);
+}
+
+function drawMatrix(ctx, matrix, offset) {
+    matrix.forEach((row, y) => {
+        row.forEach((value, x) => {
+            if (value !== 0) {
+                const color = COLORS[value] || '#fff';
+                const px = (x + offset.x) * BLOCK;
+                const py = (y + offset.y) * BLOCK;
+
+                // Gear Body
+                ctx.fillStyle = color;
+                ctx.fillRect(px + 1, py + 1, BLOCK - 2, BLOCK - 2);
+
+                // Gear Teeth (Visual flair)
+                ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                const cx = px + BLOCK/2;
+                const cy = py + BLOCK/2;
+                const r = BLOCK/2 - 2;
+                const teeth = 8;
+                for (let i = 0; i < teeth; i++) {
+                    const angle = (i * 2 * Math.PI / teeth);
+                    const x1 = cx + Math.cos(angle) * r;
+                    const y1 = cy + Math.sin(angle) * r;
+                    const x2 = cx + Math.cos(angle) * (r + 4);
+                    const y2 = cy + Math.sin(angle) * (r + 4);
+                    ctx.moveTo(x1, y1);
+                    ctx.lineTo(x2, y2);
+                }
+                ctx.stroke();
+
+                // Center Hub
+                ctx.fillStyle = 'rgba(0,0,0,0.2)';
+                ctx.beginPath();
+                ctx.arc(cx, cy, 4, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        });
+    });
+}
+
+// --- Input Handling ---
+const game = new Game();
+
+document.addEventListener('keydown', (e) => {
+    if (game.player.gameOver && e.keyCode === 13) { game.reset(); return; }
+    if (game.player.gameOver) return;
+    audio.init();
+    if (e.keyCode === 37) game.move(-1); // Left
+    else if (e.keyCode === 39) game.move(1); // Right
+    else if (e.keyCode === 40) game.drop(); // Down
+    else if (e.keyCode === 38) game.rotate(1); // Up
+    else if (e.keyCode === 90) game.rotate(-1); // Z
+    else if (e.keyCode === 88) game.rotate(1); // X
+    else if (e.keyCode === 32) game.drop(); // Space
+});
+
+// Responsive Scaling
+function resize() {
+    const wrapper = document.getElementById('game-wrapper');
+    const size = Math.min(window.innerWidth * 0.9, window.innerHeight * 0.9);
+    // Maintain aspect ratio 1:2
+    const w = Math.min(size, size / 2 * 1); 
+    const h = w * 2;
+    wrapper.style.width = w + 'px';
+    wrapper.style.height = h + 'px';
+}
+
+window.addEventListener('resize', resize);
+resize();
+
+game.update();
+</script>
+</body>
+</html>
