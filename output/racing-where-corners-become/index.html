@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Apex Circuits</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏁</text></svg>">
+  <style>
+    *{margin:0;padding:0;box-sizing:border-box}
+    body{background:#0a0a0f;overflow:hidden;touch-action:none;font-family:system-ui,sans-serif}
+    canvas{display:block;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);max-width:100vw;max-height:100vh}
+    #ui{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;color:#00f5d4;font-size:clamp(12px,3vw,18px);text-shadow:0 0 4px #000}
+    .hud{position:absolute;padding:8px 12px;background:rgba(10,10,15,.8);border:1px solid #00f5d4;border-radius:8px;backdrop-filter:blur(4px)}
+    #speed{top:10px;left:10px}
+    #boost{top:10px;right:10px}
+    #lap{top:10px;left:50%;transform:translateX(-50%)}
+    #timer{top:50px;left:50%;transform:translateX(-50%);font-size:clamp(18px,5vw,28px);font-weight:bold;color:#ff6b6b}
+    #cornerCue{bottom:20px;left:50%;transform:translateX(-50%);display:flex;gap:8px;align-items:center}
+    .cue{width:24px;height:24px;border-radius:50%;border:2px solid}
+    .cue.standard{border-color:#00f5d4}
+    .cue.apex{border-color:#ffd700}
+    .cue.hairpin{border-color:#ff6b6b}
+    .cue.active{box-shadow:0 0 12px currentColor;animation:pulse .5s infinite}
+    @keyframes pulse{50%{transform:scale(1.2)}}
+    #menu{position:absolute;inset:0;background:rgba(0,0,0,.9);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;z-index:10;pointer-events:auto}
+    #menu.hidden{display:none}
+    button{padding:12px 32px;font-size:1.2rem;background:#00f5d4;border:none;border-radius:6px;color:#0a0a0f;font-weight:bold;cursor:pointer;min-height:44px;min-width:200px}
+    button:active{transform:scale(.98)}
+    #bestTime{color:#ffd700;margin-top:8px}
+    .bar{width:120px;height:10px;background:#1a1a2e;border-radius:5px;overflow:hidden}
+    .bar>div{height:100%;transition:width .1s,background .1s}
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div id="ui">
+    <div id="speed" class="hud">SPD: <span id="spdVal">0</span> km/h<div class="bar"><div id="spdBar" style="width:0%;background:#00f5d4"></div></div></div>
+    <div id="boost" class="hud">BST: <span id="bstVal">0</span>%<div class="bar"><div id="bstBar" style="width:0%;background:#ff6b6b"></div></div></div>
+    <div id="lap" class="hud">LAP <span id="lapNum">1</span>/3</div>
+    <div id="timer">00:00.000</div>
+    <div id="cornerCue"><div class="cue standard" id="cue1"></div><div class="cue apex" id="cue2"></div><div class="cue hairpin" id="cue3"></div></div>
+  </div>
+  <div id="menu">
+    <h1 style="color:#00f5d4;font-size:clamp(2rem,8vw,4rem);text-shadow:0 0 20px #00f5d4">APEX CIRCUITS</h1>
+    <button id="startBtn">START RACE</button>
+    <div id="bestTime">BEST: <span id="bestVal">--:--.---</span></div>
+  </div>
+  <script src="game.js"></script>
+</body>
+</html>
