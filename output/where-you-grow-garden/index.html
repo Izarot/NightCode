@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Geometrica</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E🌱%3C/text%3E%3C/svg%3E">
+    <style>
+        :root {
+            --bg: #0f172a;
+            --accent-1: #38bdf8;
+            --accent-2: #a78bfa;
+            --accent-3: #f472b6;
+            --text: #f8fafc;
+            --glass: rgba(15, 23, 42, 0.7);
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            background-color: var(--bg);
+            color: var(--text);
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            overflow: hidden;
+            height: 100vh;
+            width: 100vw;
+            touch-action: none;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: 20px;
+        }
+
+        .top-bar {
+            pointer-events: auto;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 30px;
+            background: var(--glass);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 50px;
+            padding: 10px 30px;
+            box-shadow: 0 4px 30px rgba(0, 0, 0, 0.5);
+        }
+
+        .resource-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 1rem;
+            font-weight: 600;
+            text-shadow: 0 0 10px rgba(0,0,0,0.5);
+        }
+
+        .resource-item span {
+            color: var(--accent-1);
+        }
+
+        .timer {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: var(--glass);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 12px;
+            padding: 8px 16px;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 1.2rem;
+            pointer-events: none;
+        }
+
+        .side-panel {
+            pointer-events: auto;
+            display: flex;
+            gap: 10px;
+            overflow-x: auto;
+            padding: 10px 0;
+            background: var(--glass);
+            backdrop-filter: blur(12px);
+            border-top: 1px solid rgba(255, 255, 255, 0.1);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 0 0 20px 20px;
+            width: fit-content;
+            margin-left: 20px;
+        }
+
+        .seed-slot {
+            width: 60px;
+            height: 60px;
+            border: 2px solid rgba(255,255,255,0.2);
+            border-radius: 12px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: all 0.2s;
+            background: rgba(0,0,0,0.3);
+            flex-shrink: 0;
+        }
+
+        .seed-slot:hover {
+            border-color: var(--accent-1);
+            transform: translateY(-5px);
+        }
+
+        .seed-slot.active {
+            border-color: var(--accent-2);
+            box-shadow: 0 0 15px var(--accent-2);
+        }
+
+        .seed-icon {
+            font-size: 24px;
+            margin-bottom: 4px;
+        }
+
+        .seed-label {
+            font-size: 0.7rem;
+            white-space: nowrap;
+        }
+
+        .tooltip {
+            position: absolute;
+            pointer-events: none;
+            background: rgba(15, 23, 42, 0.9);
+            border: 1px solid var(--accent-1);
+            border-radius: 8px;
+            padding: 8px 12px;
+            font-size: 0.8rem;
+            display: none;
+            z-index: 100;
+            backdrop-filter: blur(4px);
+        }
+
+        .high-score {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            font-size: 0.9rem;
+            opacity: 0.7;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="gameCanvas"></canvas>
+    <div id="ui-layer">
+        <div class="timer" id="timer">00:00.0</div>
+        <div class="top-bar">
+            <div class="resource-item">
+                <span>☀️</span> <span id="sunlight">0</span>
+            </div>
+            <div class="resource-item">
+                <span>💧</span> <span id="water">0</span>/<span id="waterMax">100</span>
+            </div>
+            <div class="resource-item">
+                <span>💎</span> <span id="essence">0</span>
+            </div>
+        </div>
+        <div class="side-panel" id="seedPanel">
+            <!-- Seeds injected by JS -->
+        </div>
+        <div class="high-score" id="highScore">High Score: 0</div>
+    </div>
+    <div class="tooltip" id="tooltip"></div>
+
+    <script>
+        /**
+         * GEOMETRICA - Minimalist Simulation
+         * Single file implementation for portability.
+         */
+
+        // --- Audio Manager (Web Audio API) ---
+        const AudioManager = {
+            ctx: null,
+            init() {
+                if (!this.ctx) {
+                    this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+                }
+            },
+            play(type) {
+                if (!this.ctx) return;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+
+                const now = this.ctx.currentTime;
+                gain.gain.setValueAtTime(0.1, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.2);
+
+                if (type === 'water') {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(400, now);
+                    osc.frequency.exponentialRampToValueAtTime(800, now + 0.1);
+                    osc.start(now);
+                    osc.stop(now + 0.2);
+                } else if (type === 'harvest') {
+                    osc.type = 'square';
+                    osc.frequency.setValueAtTime(600, now);
+                    osc.frequency.exponentialRampToValueAtTime(1200, now + 0.1);
+                    osc.start(now);
+                    osc.stop(now + 0.2);
+                } else if (type === 'plant') {
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(200, now);
+                    osc.frequency.linearRampToValueAtTime(400, now + 0.1);
+                    osc.start(now);
+                    osc.stop(now + 0.1);
+                } else if (type === 'bloom') {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(800, now);
+                    osc.frequency.linearRampToValueAtTime(1600, now + 0.3);
+                    osc.start(now);
+                    osc.stop(now + 0.3);
+                }
+            }
+        };
+
+        // --- Game Constants ---
+        const COLORS = {
+            bg: '#0f172a',
+            accent1: '#38bdf8',
+            accent2: '#a78bfa',
+            accent3: '#f472b6',
+            text: '#f8fafc'
+        };
+
+        const SHAPE_TYPES = [
+            { id: 'triangle', name: 'Tri-Flora', icon: '🔺', vertices: 3, color: COLORS.accent1, baseCost: 10, growthRate: 0.8 }, 
+            { id: 'square', name: 'Quad-Bloom', icon: '🟦', vertices: 4, color: COLORS.accent2, baseCost: 25, growthRate: 0.6 }, 
+            { id: 'circle', name: 'Orb-Weaver', icon: '🟢', vertices: 0, color: COLORS.accent3, baseCost: 50, growthRate: 0.4 } 
+        ];
+
+        const STAGES = ['Seed', 'Sprout', 'Bud', 'Bloom', 'Fruit'];
+
+        // --- State ---
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const ui = {
+            sunlight: document.getElementById('sunlight'),
+            water: document.getElementById('water'),
+            waterMax: document.getElementById('waterMax'),
+            essence: document.getElementById('essence'),
+            timer: document.getElementById('timer'),
+            highScore: document.getElementById('highScore'),
+            seedPanel: document.getElementById('seedPanel'),
+            tooltip: document.getElementById('tooltip')
+        };
+
+        let width, height;
+        let animationId;
+        let lastTime = 0;
+        let gameStartTime = Date.now();
+        let isPaused = false;
+
+        // Input State
+        const input = {
+            x: 0, y: 0,
+            targetX: 0, targetY: 0,
+            isDown: false,
+            justClicked: false
+        };
+
+        // Game Data
+        let resources = {
+            sunlight: 0,
+            water: 100,
+            waterMax: 100,
+            essence: 0
+        };
+
+        let shapes = [];
+        let particles = [];
+        let selectedSeedId = 'triangle';
+        let highScore = parseInt(localStorage.getItem('geometrica_highscore') || '0', 10);
+        ui.highScore.textContent = `High Score: ${highScore}`;
+
+        // --- Classes ---
+        class Shape {
+            constructor(x, y, typeId) {
+                const type = SHAPE_TYPES.find(t => t.id === typeId) || SHAPE_TYPES[0];
+                this.x = x;
+                this.y = y;
+                this.typeId = typeId;
+                this.type = type;
+                this.stage = 0; // 0: Seed, 1: Sprout, 2: Bud, 3: Bloom, 4: Fruit
+                this.progress = 0; // 0 to 1 within stage
+                this.size = 4;
+                this.maxSize = 40;
+                this.rotation = 0;
+                this.floatOffset = Math.random() * Math.PI * 2;
+                this.floatSpeed = 0.5 + Math.random();
+                this.glow = 0;
+                this.lastEssenceTick = Date.now();
+                this.watered = 0;
+            }
+
+            update(dt) {
+                // Idle float
+                this.y += Math.sin(Date.now() * 0.001 * this.floatSpeed + this.floatOffset) * 0.2;
+                this.rotation += 0.005 * (this.stage + 1);
+
+                // Growth logic
+                if (this.stage < 4) {
+                    let growthSpeed = this.type.growthRate * 0.0005;
+                    // Sunlight passive boost
+                    growthSpeed *= (1 + resources.sunlight * 0.0001);
+                    // Water active boost
+                    if (this.watered > 0) {
+                        growthSpeed *= 2;
+                        this.watered -= dt * 0.1;
+                        if (this.watered < 0) this.watered = 0;
+                    }
+
+                    this.progress += growthSpeed;
+
+                    if (this.progress >= 1) {
+                        this.progress = 0;
+                        this.stage++;
+                        if (this.stage === 3) AudioManager.play('bloom');
+                    }
+                }
+
+                // Visual interpolation
+                const targetSize = (this.stage / 4) * this.maxSize;
+                this.size += (targetSize - this.size) * 0.05;
+                this.glow = this.stage * 5;
+
+                // Essence generation (Fruit stage)
+                if (this.stage === 4) {
+                    const now = Date.now();
+                    if (now - this.lastEssenceTick > 2000) {
+                        resources.essence += 1;
+                        this.lastEssenceTick = now;
+                        this.spawnParticles(1, 'gold');
+                    }
+                }
+            }
+
+            draw(ctx) {
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                ctx.rotate(this.rotation);
+
+                // Glow
+                ctx.shadowBlur = this.glow;
+                ctx.shadowColor = this.type.color;
+
+                // Fill
+                ctx.fillStyle = this.type.color;
+                ctx.globalAlpha = 0.3 + (this.stage * 0.1);
+
+                // Stroke
+                ctx.strokeStyle = '#fff';
+                ctx.lineWidth = 2;
+
+                this.drawShape(ctx);
+
+                ctx.restore();
+
+                // Stage indicator
+                if (this.stage > 0) {
+                    ctx.fillStyle = '#fff';
+                    ctx.font = '10px sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.fillText(STAGES[this.stage], this.x, this.y - this.size - 10);
+                }
+            }
+
+            drawShape(ctx) {
+                const s = this.size;
+                const v = this.type.vertices;
+
+                if (v === 0) {
+                    // Circle
+                    ctx.beginPath();
+                    ctx.arc(0, 0, s, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.stroke();
+                } else {
+                    ctx.beginPath();
+                    for (let i = 0; i <= v; i++) {
+                        const angle = (i / v) * Math.PI * 2;
+                        const px = Math.cos(angle) * s;
+                        const py = Math.sin(angle) * s;
+                        if (i === 0) ctx.moveTo(px, py);
+                        else ctx.lineTo(px, py);
+                    }
+                    ctx.closePath();
+                    ctx.fill();
+                    ctx.stroke();
+                }
+            }
+
+            contains(mx, my) {
+                const dx = mx - this.x;
+                const dy = my - this.y;
+                return dx*dx + dy*dy < (this.size + 10) * (this.size + 10);
+            }
+
+            spawnParticles(count, color) {
+                for(let i=0; i<count; i++) {
+                    particles.push(new Particle(this.x, this.y, color));
+                }
+            }
+        }
+
+        class Particle {
+            constructor(x, y, color) {
+                this.x = x;
+                this.y = y;
+                this.vx = (Math.random() - 0.5) * 4;
+                this.vy = (Math.random() - 0.5) * 4;
+                this.life = 1;
+                this.color = color || '#fff';
+                this.size = Math.random() * 3 + 1;
+            }
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+                this.life -= 0.02;
+            }
+            draw(ctx) {
+                ctx.globalAlpha = this.life;
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI*2);
+                ctx.fill();
+                ctx.globalAlpha = 1;
+            }
+        }
+
+        // --- Initialization ---
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        // --- Input Handling ---
+        function getPos(e) {
+            const rect = canvas.getBoundingClientRect();
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            return {
+                x: clientX - rect.left,
+                y: clientY - rect.top
+            };
+        }
+
+        window.addEventListener('mousemove', e => {
+            const p = getPos(e);
+            input.targetX = p.x;
+            input.targetY = p.y;
+        });
+        window.addEventListener('touchmove', e => {
+            e.preventDefault();
+            const p = getPos(e);
+            input.targetX = p.x;
+            input.targetY = p.y;
+        }, {passive: false});
+
+        window.addEventListener('mousedown', e => {
+            input.isDown = true;
+            input.justClicked = true;
+            handleClick(getPos(e));
+        });
+        window.addEventListener('touchstart', e => {
+            e.preventDefault();
+            input.isDown = true;
+            input.justClicked = true;
+            handleClick(getPos(e));
+        }, {passive: false});
+        window.addEventListener('mouseup', () => input.isDown = false);
+        window.addEventListener('touchend', () => input.isDown = false);
+
+        function handleClick(pos) {
+            // Check UI clicks first (seeds)
+            // Simple check: if click is in bottom area, might be seed panel
+            if (pos.y > height - 100) return; 
+
+            // Check existing shapes
+            let clicked = false;
+            for (let i = shapes.length - 1; i >= 0; i--) {
+                const s = shapes[i];
+                if (s.contains(pos.x, pos.y)) {
+                    // Water or Harvest
+                    if (s.stage === 4) {
+                        resources.essence += 10;
+                        AudioManager.play('harvest');
+                        s.spawnParticles(10, 'gold');
+                        shapes.splice(i, 1);
+                    } else if (resources.water > 5) {
+                        resources.water -= 5;
+                        s.watered = 10;
+                        AudioManager.play('water');
+                        s.spawnParticles(3, COLORS.accent1);
+                    }
+                    clicked = true;
+                    break;
+                }
+            }
+
+            if (!clicked) {
+                // Plant new seed
+                const cost = SHAPE_TYPES.find(t => t.id === selectedSeedId).baseCost;
+                if (resources.essence >= cost) {
+                    resources.essence -= cost;
+                    shapes.push(new Shape(pos.x, pos.y, selectedSeedId));
+                    AudioManager.play('plant');
+                }
+            }
+        }
+
+        // --- UI Setup ---
+        function setupSeedPanel() {
+            ui.seedPanel.innerHTML = '';
+            SHAPE_TYPES.forEach(type => {
+                const div = document.createElement('div');
+                div.className = `seed-slot ${type.id === selectedSeedId ? 'active' : ''}`;
+                div.innerHTML = `<div class="seed-icon">${type.icon}</div><div class="seed-label">${type.name}</div>`;
+                div.onclick = () => {
+                    selectedSeedId = type.id;
+                    setupSeedPanel();
+                };
+                ui.seedPanel.appendChild(div);
+            });
+        }
+        setupSeedPanel();
+
+        // --- Game Loop ---
+        function loop(timestamp) {
+            if (!lastTime) lastTime = timestamp;
+            const dt = timestamp - lastTime;
+            lastTime = timestamp;
+
+            // Update Cursor
+            input.x += (input.targetX - input.x) * 0.15;
+            input.y += (input.targetY - input.y) * 0.15;
+
+            // Update Resources
+            resources.sunlight += dt * 0.001;
+            if (resources.water < resources.waterMax) {
+                resources.water += dt * 0.0005;
+            }
+
+            // Update Shapes
+            for (let i = shapes.length - 1; i >= 0; i--) {
+                shapes[i].update(dt);
+            }
+
+            // Update Particles
+            for (let i = particles.length - 1; i >= 0; i--) {
+                particles[i].update();
+                if (particles[i].life <= 0) particles.splice(i, 1);
+            }
+
+            // Update Timer
+            const elapsed = Date.now() - gameStartTime;
+            const mins = Math.floor(elapsed / 60000).toString().padStart(2, '0');
+            const secs = Math.floor((elapsed % 60000) / 1000).toString().padStart(2, '0');
+            const ms = Math.floor((elapsed % 1000) / 100).toString();
+            ui.timer.textContent = `${mins}:${secs}.${ms}`;
+
+            // Update High Score (based on essence)
+            if (resources.essence > highScore) {
+                highScore = resources.essence;
+                localStorage.setItem('geometrica_highscore', highScore.toString());
+                ui.highScore.textContent = `High Score: ${highScore}`;
+            }
+
+            // Draw
+            ctx.fillStyle = COLORS.bg;
+            ctx.fillRect(0, 0, width, height);
+
+            // Draw Grid/Background subtle
+            ctx.strokeStyle = 'rgba(255,255,255,0.03)';
+            ctx.lineWidth = 1;
+            for(let i=0; i<width; i+=50) {
+                ctx.beginPath(); ctx.moveTo(i,0); ctx.lineTo(i,height); ctx.stroke();
+            }
+            for(let i=0; i<height; i+=50) {
+                ctx.beginPath(); ctx.moveTo(0,i); ctx.lineTo(width,i); ctx.stroke();
+            }
+
+            // Draw Shapes
+            shapes.forEach(s => s.draw(ctx));
+
+            // Draw Particles
+            particles.forEach(p => p.draw(ctx));
+
+            // Draw Cursor
+            ctx.save();
+            ctx.translate(input.x, input.y);
+            ctx.shadowBlur = 15;
+            ctx.shadowColor = COLORS.accent2;
+            ctx.fillStyle = COLORS.accent2;
+            ctx.beginPath();
+            ctx.arc(0, 0, 8, 0, Math.PI*2);
+            ctx.fill();
+            ctx.strokeStyle = '#fff';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            ctx.restore();
+
+            // Update UI Text
+            ui.sunlight.textContent = Math.floor(resources.sunlight);
+            ui.water.textContent = Math.floor(resources.water);
+            ui.waterMax.textContent = Math.floor(resources.waterMax);
+            ui.essence.textContent = Math.floor(resources.essence);
+
+            animationId = requestAnimationFrame(loop);
+        }
+
+        // Start
+        AudioManager.init();
+        loop(0);
+
+    </script>
+</body>
+</html>
