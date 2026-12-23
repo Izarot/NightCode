@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset='utf-8'>
+<meta name='viewport' content='width=device-width, initial-scale=1.0'>
+<title>Rubik's Cube</title>
+<link rel='icon' href='data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧩</text></svg>'>
+<style>
+body { margin:0; font-family: Arial; }
+#game { position:relative; width:100vw; height:100vh; display:flex; flex-direction:column; }
+#topbar { height:40px; display:flex; justify-content:space-between; align-items:center; padding:0 10px; background:#222; color:#fff; }
+#timer { font-family:monospace; }
+#mid { flex:1; display:flex; justify-content:center; align-items:center; }
+canvas { background:#fff; }
+#bottombar { height:50px; display:flex; justify-content:space-between; align-items:center; padding:0 10px; background:#222; color:#fff; }
+#history { flex:1; }
+#modal { position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.7); display:none; justify-content:center; align-items:center; flex-direction:column; color:#fff; font-size:2em; }
+#modal button { margin-top:20px; }
+</style>
+</head>
+<body>
+<div id='game'>
+<div id='topbar'>
+<span id='moveCounter'>0</span>
+<span id='timer'>00:00.00</span>
+<button id='scrambleBtn'>Scramble</button>
+</div>
+<div id='mid'>
+<canvas id='canvas' width='600' height='600'></canvas>
+</div>
+<div id='bottombar'>
+<button id='resetBtn'>Reset</button>
+<div id='history'></div>
+<span id='status'>Unsolved</span>
+</div>
+</div>
+<div id='modal'>
+<div>SOLVED!</div>
+<button id='playAgainBtn'>Play Again</button>
+</div>
+<script>
+// Unique vibrant palette
+const colors = ['#FF6B6B', '#4ECDC4', '#45B7D1', '#96CEB4', '#FFEAA7', '#DDA0DD'];
+let currentColor = colors[0];
+let moveCount = 0;
+let timerStart = null;
+let highScore = localStorage.getItem('highScore') || '00:00.00';
+// Update DOM
+function updateHUD() {
+  document.getElementById('moveCounter').textContent = moveCount;
+  if (timerStart) {
+    let secs = (Date.now() - timerStart) / 1000;
+    let mm = Math.floor(secs / 60).toString().padStart(2, '0');
+    let ss = Math.floor(secs % 60).toString().padStart(2, '0');
+    let cs = Math.floor((secs % 1) * 100).toString().padStart(2, '0');
+    document.getElementById('timer').textContent = mm + ':' + ss + '.' + cs;
+  }
+}
+// Draw canvas
+function draw() {
+  let canvas = document.getElementById('canvas');
+  let ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = currentColor;
+  ctx.fillRect(100, 100, 400, 400);
+}
+// Scramble: change color randomly
+function scramble() {
+  currentColor = colors[Math.floor(Math.random() * colors.length)];
+  draw();
+  // Sound effect using Web Audio API
+  let audio = new AudioContext();
+  let oscillator = audio.createOscillator();
+  oscillator.frequency.value = 440;
+  oscillator.connect(audio.destination);
+  oscillator.start();
+  // Start timer on first scramble
+  if (!timerStart) timerStart = Date.now();
+  updateHUD();
+}
+// Reset
+function reset() {
+  currentColor = colors[0];
+  draw();
+  moveCount = 0;
+  if (timerStart) { clearInterval(timerInterval); timerStart = null; }
+  updateHUD();
+}
+// Event listeners
+ document.getElementById('scrambleBtn').addEventListener('click', scramble);
+document.getElementById('resetBtn').addEventListener('click', reset);
+// Keyboard
+ document.addEventListener('keydown', (e) => {
+  if (e.key === 's') scramble();
+  if (e.key === 'r') reset();
+});
+// Responsive canvas
+window.addEventListener('resize', () => {
+  let canvas = document.getElementById('canvas');
+  canvas.width = window.innerWidth - 20;
+  canvas.height = window.innerHeight - 90;
+  draw();
+});
+// Initial draw
+draw();
+updateHUD();
+</script>
+</body>
+</html>
