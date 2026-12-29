@@ -1,0 +1,1 @@
+function updateBall(dt){ball.x+=ball.vx*dt;ball.y+=ball.vy*dt;ball.vy+=1800*dt;ball.vx*=0.995;ball.vx=Math.max(-1600,Math.min(1600,ball.vx));/*collisions*/}

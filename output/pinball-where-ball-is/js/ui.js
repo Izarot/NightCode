@@ -1,0 +1,1 @@
+function drawHUD(){/*draw score, escape, stress, locks, tilt, timer*/}

@@ -1,0 +1,1 @@
+let particles=[];function spawn(x,y,color){particles.push({x:x,y:y,vx:Math.random()*2-1,vy:Math.random()*2-1,life:1,color:color});}function updateParticles(dt){for(let i=particles.length-1;i>=0;i--){let p=particles[i];p.x+=p.vx*dt;p.y+=p.vy*dt;p.life-=dt;if(p.life<=0)particles.splice(i,1);}}

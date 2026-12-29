@@ -1,0 +1,1 @@
+let actx;function initAudio(){actx=new (window.AudioContext||window.webkitAudioContext)();}function beep(freq,dur){if(!actx)return;let o=actx.createOscillator();let g=actx.createGain();o.frequency.value=freq;g.gain.value=0.1;o.connect(g).connect(actx.destination);o.start();o.stop(actx.currentTime+dur);}

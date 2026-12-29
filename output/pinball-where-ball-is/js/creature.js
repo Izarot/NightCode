@@ -1,0 +1,1 @@
+function drawCreature(){/*draw creature with eyes, tail, glow*/}

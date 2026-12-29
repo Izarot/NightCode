@@ -1,0 +1,1 @@
+let score=0,combo=1,comboTimer=0,stress=0,escape=0,locks=0,tilt=0,tiltCooldown=0;function hitTarget(){score+=250;stress-=5;updateLock();}function updateLock(){/*advance lock*/}

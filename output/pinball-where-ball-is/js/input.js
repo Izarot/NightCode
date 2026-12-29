@@ -1,0 +1,1 @@
+window.addEventListener('keydown',e=>{if(e.code==='Space')plungerDown();else if(e.code==='KeyA')flipLeft();else if(e.code==='KeyD')flipRight();else if(e.code==='KeyQ')nudgeLeft();else if(e.code==='KeyE')nudgeRight();else if(e.code==='KeyZ')nudgeUp();else if(e.code==='KeyP'||e.code==='Escape')togglePause();});
