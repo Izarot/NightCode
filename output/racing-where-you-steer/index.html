@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Rainglass Racer</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E❄%3C/text%3E%3C/svg%3E">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #050505; color: #fff; font-family: 'Courier New', Courier, monospace; overflow: hidden; touch-action: none; }
+        #game-container { position: relative; width: 100vw; height: 100vh; display: flex; justify-content: center; align-items: center; }
+        canvas { display: block; max-width: 100vw; max-height: 100vh; image-rendering: pixelated; box-shadow: 0 0 50px rgba(0,0,0,0.5); }
+        #ui { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; display: flex; flex-direction: column; justify-content: space-between; padding: 20px; }
+        .hud-row { display: flex; justify-content: space-between; width: 100%; pointer-events: auto; }
+        .hud-box { background: rgba(0,0,0,0.6); border: 2px solid #e94560; padding: 10px 15px; border-radius: 8px; backdrop-filter: blur(4px); }
+        .hud-box h1 { font-size: 14px; color: #00d2ff; margin-bottom: 4px; text-transform: uppercase; }
+        .hud-box p { font-size: 24px; font-weight: bold; color: #fff; }
+        #overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.85); display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 10; pointer-events: auto; }
+        .hidden { display: none !important; }
+        button { background: #e94560; color: white; border: none; padding: 12px 24px; font-size: 18px; font-family: inherit; cursor: pointer; border-radius: 4px; margin-top: 20px; }
+        button:hover { background: #ff5c7a; }
+        #controls-hint { position: absolute; bottom: 20px; width: 100%; text-align: center; color: rgba(255,255,255,0.5); font-size: 12px; pointer-events: none; }
+    </style>
+</head>
+<body>
+    <div id="game-container">
+        <canvas id="gameCanvas" width="1280" height="720"></canvas>
+        <div id="ui">
+            <div class="hud-row">
+                <div class="hud-box"><h1>Speed</h1><p id="speed">0</p></div>
+                <div class="hud-box"><h1>Lap</h1><p id="lap">1/3</p></div>
+                <div class="hud-box"><h1>Time</h1><p id="timer">0.00</p></div>
+                <div class="hud-box"><h1>Best</h1><p id="best">--</p></div>
+            </div>
+        </div>
+        <div id="controls-hint">ARROWS/WASD: Steer | SPACE: Brake | P: Pause</div>
+        <div id="overlay">
+            <h1 style="font-size: 48px; color: #00d2ff; margin-bottom: 10px;">RAINGLASS RACER</h1>
+            <p id="overlay-text">Press START to Race</p>
+            <button id="start-btn">START</button>
+        </div>
+    </div>
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const UI = { speed: document.getElementById('speed'), lap: document.getElementById('lap'), timer: document.getElementById('timer'), best: document.getElementById('best'), overlay: document.getElementById('overlay'), overlayText: document.getElementById('overlay-text'), startBtn: document.getElementById('start-btn') };
+
+const W = 1280, H = 720;
+const COLORS = { bg: '#0a0a12', track: '#12122a', line: '#e94560', boat: '#fff', sail: '#00d2ff', rain: '#4040ff', text: '#fff' };
+let audioCtx = null;
+
+function initAudio() { if(!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)(); }
+function playSound(type) { if(!audioCtx) return; const osc = audioCtx.createOscillator(); const gain = audioCtx.createGain(); osc.connect(gain); gain.connect(audioCtx.destination); const now = audioCtx.currentTime; if(type==='splash'){osc.type='sine'; osc.frequency.setValueAtTime(200, now); osc.frequency.exponentialRampToValueAtTime(50, now+0.1); gain.gain.setValueAtTime(0.1, now); gain.gain.exponentialRampToValueAtTime(0.01, now+0.1); osc.start(now); osc.stop(now+0.1);} else if(type==='whoosh'){osc.type='sawtooth'; osc.frequency.setValueAtTime(100, now); osc.frequency.exponentialRampToValueAtTime(1000, now+0.2); gain.gain.setValueAtTime(0.05, now); gain.gain.exponentialRampToValueAtTime(0.01, now+0.2); osc.start(now); osc.stop(now+0.2);} else if(type==='tick'){osc.type='square'; osc.frequency.setValueAtTime(800, now); gain.gain.setValueAtTime(0.05, now); gain.gain.exponentialRampToValueAtTime(0.01, now+0.05); osc.start(now); osc.stop(now+0.05);} }
+
+const Input = { left: false, right: false, up: false, down: false, space: false, p: false, _keys: {} };
+window.addEventListener('keydown', e => { Input._keys[e.code] = true; if(e.code==='Space') Input.space=true; if(e.code==='KeyP') Input.p=true; });
+window.addEventListener('keyup', e => { Input._keys[e.code] = false; if(e.code==='Space') Input.space=false; if(e.code==='KeyP') Input.p=false; });
+canvas.addEventListener('touchstart', e => { const x = e.touches[0].clientX / window.innerWidth; if(x < 0.4) Input.left = true; else Input.right = true; Input.up = true; }, {passive:false});
+canvas.addEventListener('touchend', () => { Input.left = Input.right = Input.up = false; });
+
+class Pool { constructor(createFn, size) { this.create = createFn; this.items = []; this.active = []; for(let i=0;i<size;i++) this.items.push(createFn()); } get() { const item = this.items.pop() || this.create(); this.active.push(item); return item; } release(item) { const i = this.active.indexOf(item); if(i>-1) this.active.splice(i,1); this.items.push(item); } update(fn) { for(let i=this.active.length-1;i>=0;i--) { fn(this.active[i], i); if(this.active[i].dead) { this.release(this.active[i]); } } } draw(fn) { for(const item of this.active) fn(item); } }
+
+class Boat { constructor(id, isPlayer=false) { this.id = id; this.isPlayer = isPlayer; this.reset(); }
+reset() { this.x = W/2; this.y = H/2; this.angle = -Math.PI/2; this.speed = 0; this.vx = 0; this.vy = 0; this.lap = 1; this.checkpoint = 0; this.finished = false; this.time = 0; this.wakeTimer = 0; this.bob = 0; }
+update(dt, track) { const accel = 0.15; const drag = 0.98; const turnSpeed = 0.06;
+    let steer = 0; let throttle = 0;
+    if(this.isPlayer) { if(Input.left) steer=-1; if(Input.right) steer=1; if(Input.up) throttle=1; if(Input.down) throttle=-0.5; if(Input.space) { drag=0.9; steer*=0.2; } }
+    else { // Simple AI
+        const target = track.waypoints[this.checkpoint % track.waypoints.length];
+        const dx = target.x - this.x, dy = target.y - this.y;
+        let targetAngle = Math.atan2(dy, dx);
+        let diff = targetAngle - this.angle;
+        while(diff > Math.PI) diff -= Math.PI*2;
+        while(diff < -Math.PI) diff += Math.PI*2;
+        steer = Math.max(-1, Math.min(1, diff * 2));
+        throttle = 0.8;
+    }
+
+    this.angle += steer * turnSpeed * (0.5 + Math.abs(this.speed)*0.5);
+    this.vx += Math.cos(this.angle) * throttle * accel;
+    this.vy += Math.sin(this.angle) * throttle * accel;
+    this.vx *= drag; this.vy *= drag;
+    this.x += this.vx; this.y += this.vy;
+    this.speed = Math.sqrt(this.vx*this.vx + this.vy*this.vy) * 60;
+
+    // Boundaries
+    if(this.x < 50) { this.x = 50; this.vx *= -0.5; }
+    if(this.x > W-50) { this.x = W-50; this.vx *= -0.5; }
+    if(this.y < 50) { this.y = 50; this.vy *= -0.5; }
+    if(this.y > H-50) { this.y = H-50; this.vy *= -0.5; }
+
+    this.wakeTimer -= dt;
+    if(this.wakeTimer <= 0) { this.wakeTimer = 0.1; wakePool.get().init(this.x, this.y, this.angle); }
+    this.bob = Math.sin(Date.now()/100) * 2;
+}
+draw() { ctx.save(); ctx.translate(this.x, this.y); ctx.rotate(this.angle); ctx.translate(0, this.bob);
+    ctx.fillStyle = COLORS.boat; ctx.beginPath(); ctx.moveTo(0, -15); ctx.lineTo(-10, 10); ctx.lineTo(0, 5); ctx.lineTo(10, 10); ctx.fill();
+    ctx.fillStyle = COLORS.sail; ctx.fillRect(-4, -20, 8, 15);
+    ctx.restore(); }
+}
+
+class Rain { constructor() { this.reset(); } reset() { this.x = Math.random()*W; this.y = Math.random()*H; this.speed = 5 + Math.random()*10; this.len = 5 + Math.random()*10; } update(dt) { this.y += this.speed; if(this.y > H) { this.y = -20; this.x = Math.random()*W; } } draw() { ctx.strokeStyle = COLORS.rain; ctx.globalAlpha = 0.3; ctx.beginPath(); ctx.moveTo(this.x, this.y); ctx.lineTo(this.x, this.y+this.len); ctx.stroke(); ctx.globalAlpha = 1; } }
+
+class Wiper { constructor(x) { this.x = x; this.y = 0; this.dir = 1; this.speed = 8; } update(dt) { this.y += this.dir * this.speed * 60 * dt; if(this.y > H || this.y < 0) this.dir *= -1; } draw() { ctx.strokeStyle = 'rgba(255,255,255,0.4)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(this.x, this.y); ctx.lineTo(this.x+40, this.y); ctx.stroke(); } }
+
+const rainPool = new Pool(() => new Rain(), 400);
+const wakePool = new Pool(() => ({x:0,y:0,a:0,life:1,dead:false, init(x,y,a){this.x=x;this.y=y;this.a=a;this.life=1;this.dead=false;}}, 100));
+const boats = [new Boat(0, true), new Boat(1), new Boat(2), new Boat(3)];
+const wipers = [new Wiper(W*0.3), new Wiper(W*0.7)];
+
+let state = 'MENU';
+let raceTime = 0;
+let bestTime = localStorage.getItem('rainglass_best') || 0;
+UI.best.innerText = bestTime ? (bestTime/1000).toFixed(2) : '--';
+
+function loop(timestamp) { requestAnimationFrame(loop);
+    if(state === 'MENU') return;
+    if(state === 'PAUSED') return;
+
+    ctx.fillStyle = COLORS.bg; ctx.fillRect(0,0,W,H);
+
+    // Track
+    ctx.strokeStyle = COLORS.track; ctx.lineWidth = 4; ctx.strokeRect(40,40,W-80,H-80);
+    ctx.strokeStyle = COLORS.line; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(W/2,40); ctx.lineTo(W/2,H-40); ctx.stroke();
+
+    // Rain
+    rainPool.update(r => { r.update(1/60); });
+    rainPool.draw(r => r.draw());
+
+    // Wipers
+    wipers.forEach(w => { w.update(1/60); w.draw(); });
+
+    // Boats
+    boats.forEach(b => { b.update(1/60, null); b.draw(); });
+
+    // Wake
+    wakePool.update(w => { w.life -= 0.02; if(w.life<=0) w.dead=true; });
+    wakePool.draw(w => { ctx.strokeStyle = `rgba(255,255,255,${w.life*0.3})`; ctx.beginPath(); ctx.arc(w.x,w.y,4,0,Math.PI*2); ctx.stroke(); });
+
+    // HUD
+    const p = boats[0];
+    raceTime += 16;
+    UI.speed.innerText = Math.floor(p.speed);
+    UI.lap.innerText = `${p.lap}/3`;
+    UI.timer.innerText = (raceTime/1000).toFixed(2);
+
+    if(p.finished) { state = 'GAMEOVER'; UI.overlayText.innerText = `FINISHED! Time: ${(raceTime/1000).toFixed(2)}s`; UI.startBtn.innerText = 'RESTART'; UI.overlay.classList.remove('hidden'); if(raceTime < bestTime || !bestTime) { bestTime = raceTime; localStorage.setItem('rainglass_best', bestTime); UI.best.innerText = (bestTime/1000).toFixed(2); } }
+}
+
+UI.startBtn.onclick = () => { initAudio(); playSound('tick'); state = 'PLAYING'; raceTime = 0; boats.forEach(b=>b.reset()); UI.overlay.classList.add('hidden'); requestAnimationFrame(loop); };
+window.addEventListener('keydown', e => { if(e.code==='KeyP' && state==='PLAYING') { state = 'PAUSED'; UI.overlayText.innerText = 'PAUSED'; UI.startBtn.innerText = 'RESUME'; UI.overlay.classList.remove('hidden'); } else if(e.code==='KeyP' && state==='PAUSED') { state = 'PLAYING'; UI.overlay.classList.add('hidden'); requestAnimationFrame(loop); } });
+</script>
+</body>
+</html>
