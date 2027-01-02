@@ -1,0 +1,680 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Starship Assembly</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🚀</text></svg>">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { background: #0a0a12; overflow: hidden; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+    #gameCanvas { display: block; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); image-rendering: pixelated; image-rendering: crisp-edges; }
+    #ui { position: fixed; top: 10px; left: 10px; color: #00ffff; font-size: 14px; pointer-events: none; z-index: 10; text-shadow: 0 0 4px #00ffff, 0 0 8px #0066ff; }
+    #timer { font-size: 24px; font-weight: bold; color: #ffcc00; text-shadow: 0 0 6px #ffcc00, 0 0 12px #ff6600; }
+    #progress { margin-top: 4px; font-size: 14px; }
+    #highscore { margin-top: 4px; font-size: 12px; color: #ff66ff; }
+    #message { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); color: #ff3366; font-size: 18px; font-weight: bold; text-shadow: 0 0 8px #ff3366; pointer-events: none; opacity: 0; transition: opacity 0.3s; z-index: 10; }
+    #message.show { opacity: 1; }
+    #controls { position: fixed; bottom: 10px; right: 10px; color: #888; font-size: 11px; line-height: 1.6; text-align: right; pointer-events: none; }
+    #controls kbd { background: #222; border: 1px solid #444; padding: 2px 6px; border-radius: 3px; margin: 0 2px; }
+    @media (max-width: 600px) { #controls { display: none; } }
+  </style>
+</head>
+<body>
+  <canvas id="gameCanvas" width="960" height="640"></canvas>
+  <div id="ui">
+    <div id="timer">00:00.00</div>
+    <div id="progress">Progress: 0/40</div>
+    <div id="highscore">Best: --:--.--</div>
+  </div>
+  <div id="message"></div>
+  <div id="controls">
+    <div><kbd>WASD</kbd>/<kbd>Arrows</kbd> Move</div>
+    <div><kbd>Q</kbd>/<kbd>E</kbd> Rotate</div>
+    <div><kbd>F</kbd> Pickup/Drop</div>
+    <div><kbd>P</kbd> Place</div>
+  </div>
+  <script>
+    // ===== CONFIG =====
+    const CONFIG = {
+      LOGICAL_W: 960,
+      LOGICAL_H: 640,
+      CELL_SIZE: 32,
+      WORLD_COLS: 30,
+      WORLD_ROWS: 20,
+      BLUEPRINT_COLS: 8,
+      BLUEPRINT_ROWS: 5,
+      BLUEPRINT_ORIGIN_X: 352,
+      BLUEPRINT_ORIGIN_Y: 240,
+      MAX_SPEED: 180,
+      ACCELERATION: 900,
+      DAMPING: 5,
+      PICKUP_RANGE: 48,
+      FIXED_DT: 1/60,
+      MAX_DT: 1/30,
+      PART_TYPES: ['Command', 'Reactor', 'Fuel', 'Thruster', 'Wing', 'Shield', 'Weapon'],
+      PART_COLORS: {
+        Command: '#ff3366',
+        Reactor: '#ffcc00',
+        Fuel: '#00ff88',
+        Thruster: '#ff6600',
+        Wing: '#00ffff',
+        Shield: '#ff33ff',
+        Weapon: '#ff9900'
+      },
+      PART_SYMBOLS: {
+        Command: '◆',
+        Reactor: '⬢',
+        Fuel: '⬡',
+        Thruster: '▲',
+        Wing: '✦',
+        Shield: '◎',
+        Weapon: '✱'
+      }
+    };
+
+    // ===== UTILITIES =====
+    const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+    const lerp = (a, b, t) => a + (b - a) * t;
+    const dist2 = (x1, y1, x2, y2) => { const dx = x2 - x1, dy = y2 - y1; return dx*dx + dy*dy; };
+    const randInt = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
+    const randChoice = (arr) => arr[randInt(0, arr.length - 1)];
+
+    // ===== SOUND MANAGER =====
+    class SoundManager {
+      constructor() {
+        this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+        this.enabled = true;
+      }
+      resume() { if (this.ctx.state === 'suspended') this.ctx.resume(); }
+      playTone(freq, duration, type = 'sine', volume = 0.1, startTime = 0) {
+        if (!this.enabled) return;
+        const t = this.ctx.currentTime + startTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.value = freq;
+        gain.gain.value = volume;
+        osc.connect(gain).connect(this.ctx.destination);
+        osc.start(t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + duration);
+        osc.stop(t + duration);
+      }
+      pickup() { this.playTone(880, 0.1, 'square', 0.08); this.playTone(1320, 0.15, 'sine', 0.05, 0.05); }
+      drop() { this.playTone(440, 0.15, 'triangle', 0.06); }
+      place() { this.playTone(660, 0.1, 'sine', 0.1); this.playTone(990, 0.2, 'sine', 0.07, 0.05); }
+      error() { this.playTone(220, 0.3, 'sawtooth', 0.08); }
+      launch() {
+        const base = this.ctx.currentTime;
+        [523, 659, 784, 1047].forEach((f, i) => this.playTone(f, 0.3, 'sine', 0.1, base + i * 0.15));
+        setTimeout(() => this.playTone(1319, 0.5, 'square', 0.15), 600);
+      }
+      tick() { this.playTone(1000, 0.02, 'sine', 0.02); }
+    }
+
+    // ===== STARFIELD =====
+    class Starfield {
+      constructor(w, h) {
+        this.w = w; this.h = h;
+        this.layers = [
+          { count: 100, speed: 0.05, size: 1, color: '#444' },
+          { count: 60, speed: 0.1, size: 1.5, color: '#888' },
+          { count: 30, speed: 0.2, size: 2, color: '#ccc' }
+        ].map(l => ({
+          ...l,
+          stars: Array.from({length: l.count}, () => ({
+            x: Math.random() * w,
+            y: Math.random() * h,
+            offset: Math.random() * 1000
+          }))
+        }));
+      }
+      update(dt, camX, camY) {
+        this.layers.forEach(layer => {
+          layer.stars.forEach(s => {
+            s.y += layer.speed * 60 * dt;
+            if (s.y > this.h) s.y -= this.h;
+          });
+        });
+      }
+      draw(ctx) {
+        this.layers.forEach(layer => {
+          ctx.fillStyle = layer.color;
+          layer.stars.forEach(s => {
+            ctx.beginPath();
+            ctx.arc(s.x, s.y, layer.size, 0, Math.PI * 2);
+            ctx.fill();
+          });
+        });
+      }
+    }
+
+    // ===== BUILDER =====
+    class Builder {
+      constructor(x, y) {
+        this.x = x; this.y = y;
+        this.vx = 0; this.vy = 0;
+        this.angle = 0; // degrees, 0,90,180,270
+        this.carrying = null;
+        this.input = { up: false, down: false, left: false, right: false };
+      }
+      update(dt) {
+        // Acceleration
+        let ax = 0, ay = 0;
+        if (this.input.left) ax -= 1;
+        if (this.input.right) ax += 1;
+        if (this.input.up) ay -= 1;
+        if (this.input.down) ay += 1;
+        
+        if (ax !== 0 || ay !== 0) {
+          const len = Math.hypot(ax, ay);
+          ax /= len; ay /= len;
+          this.vx += ax * CONFIG.ACCELERATION * dt;
+          this.vy += ay * CONFIG.ACCELERATION * dt;
+          const speed = Math.hypot(this.vx, this.vy);
+          if (speed > CONFIG.MAX_SPEED) {
+            this.vx = this.vx / speed * CONFIG.MAX_SPEED;
+            this.vy = this.vy / speed * CONFIG.MAX_SPEED;
+          }
+        } else {
+          const damp = Math.exp(-CONFIG.DAMPING * dt);
+          this.vx *= damp;
+          this.vy *= damp;
+        }
+        
+        this.x += this.vx * dt;
+        this.y += this.vy * dt;
+        
+        // World bounds collision
+        const half = 16; // builder radius
+        this.x = clamp(this.x, half, CONFIG.LOGICAL_W - half);
+        this.y = clamp(this.y, half, CONFIG.LOGICAL_H - half);
+      }
+      rotate(dir) { // -1 = CCW, 1 = CW
+        this.angle = (this.angle + dir * 90 + 360) % 360;
+        if (this.carrying) this.carrying.angle = this.angle;
+      }
+      draw(ctx) {
+        ctx.save();
+        ctx.translate(this.x, this.y);
+        ctx.rotate(this.angle * Math.PI / 180);
+        // Drone body
+        ctx.fillStyle = '#ff3366';
+        ctx.beginPath();
+        ctx.moveTo(0, -14);
+        ctx.lineTo(10, 10);
+        ctx.lineTo(-10, 10);
+        ctx.closePath();
+        ctx.fill();
+        // Glow
+        ctx.shadowColor = '#ff3366';
+        ctx.shadowBlur = 8;
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        // Direction indicator
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(0, -18);
+        ctx.stroke();
+        // Carried part
+        if (this.carrying) {
+          this.carrying.drawAt(ctx, 0, 22);
+        }
+        ctx.restore();
+      }
+    }
+
+    // ===== PART =====
+    class Part {
+      constructor(type, x, y) {
+        this.type = type;
+        this.x = x; this.y = y;
+        this.angle = 0;
+        this.color = CONFIG.PART_COLORS[type];
+        this.symbol = CONFIG.PART_SYMBOLS[type];
+        this.picked = false;
+      }
+      draw(ctx) {
+        if (this.picked) return;
+        ctx.save();
+        ctx.translate(this.x, this.y);
+        ctx.rotate(this.angle * Math.PI / 180);
+        // Base shape
+        ctx.fillStyle = this.color;
+        ctx.beginPath();
+        ctx.roundRect(-12, -12, 24, 24, 4);
+        ctx.fill();
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        // Symbol
+        ctx.fillStyle = '#000';
+        ctx.font = 'bold 18px Arial';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(this.symbol, 0, 1);
+        // Orientation mark
+        ctx.strokeStyle = '#fff8';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(0, -14);
+        ctx.lineTo(0, -18);
+        ctx.stroke();
+        ctx.restore();
+      }
+      drawAt(ctx, x, y) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(this.angle * Math.PI / 180);
+        ctx.fillStyle = this.color;
+        ctx.beginPath();
+        ctx.roundRect(-10, -10, 20, 20, 3);
+        ctx.fill();
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.fillStyle = '#000';
+        ctx.font = 'bold 14px Arial';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(this.symbol, 0, 1);
+        ctx.restore();
+      }
+    }
+
+    // ===== BLUEPRINT =====
+    class Blueprint {
+      constructor() {
+        this.cols = CONFIG.BLUEPRINT_COLS;
+        this.rows = CONFIG.BLUEPRINT_ROWS;
+        this.originX = CONFIG.BLUEPRINT_ORIGIN_X;
+        this.originY = CONFIG.BLUEPRINT_ORIGIN_Y;
+        this.cellSize = CONFIG.CELL_SIZE;
+        this.slots = [];
+        this.filled = 0;
+        this.generate();
+      }
+      generate() {
+        const types = CONFIG.PART_TYPES;
+        for (let r = 0; r < this.rows; r++) {
+          for (let c = 0; c < this.cols; c++) {
+            const type = randChoice(types);
+            const orientation = randChoice([0, 90, 180, 270]);
+            this.slots.push({
+              col: c, row: r,
+              type, orientation,
+              filled: false,
+              part: null
+            });
+          }
+        }
+      }
+      getSlotAt(x, y) {
+        const c = Math.floor((x - this.originX) / this.cellSize);
+        const r = Math.floor((y - this.originY) / this.cellSize);
+        if (c < 0 || c >= this.cols || r < 0 || r >= this.rows) return null;
+        return this.slots[r * this.cols + c];
+      }
+      getSlotCenter(slot) {
+        return {
+          x: this.originX + slot.col * this.cellSize + this.cellSize / 2,
+          y: this.originY + slot.row * this.cellSize + this.cellSize / 2
+        };
+      }
+      tryPlace(part) {
+        const slot = this.getSlotAt(part.x, part.y);
+        if (!slot || slot.filled) return false;
+        if (slot.type !== part.type) return false;
+        if (slot.orientation !== part.angle) return false;
+        // Success
+        slot.filled = true;
+        slot.part = part;
+        part.picked = true;
+        this.filled++;
+        return true;
+      }
+      isComplete() { return this.filled === this.slots.length; }
+      draw(ctx) {
+        // Background
+        ctx.fillStyle = '#1118';
+        ctx.fillRect(this.originX, this.originY, this.cols * this.cellSize, this.rows * this.cellSize);
+        // Border
+        ctx.strokeStyle = '#00ffff';
+        ctx.lineWidth = 3;
+        ctx.shadowColor = '#00ffff';
+        ctx.shadowBlur = 10;
+        ctx.strokeRect(this.originX, this.originY, this.cols * this.cellSize, this.rows * this.cellSize);
+        ctx.shadowBlur = 0;
+        
+        this.slots.forEach(slot => {
+          const cx = this.originX + slot.col * this.cellSize;
+          const cy = this.originY + slot.row * this.cellSize;
+          const pad = 2;
+          
+          if (slot.filled) {
+            // Filled slot
+            ctx.fillStyle = '#003300';
+            ctx.fillRect(cx + pad, cy + pad, this.cellSize - pad*2, this.cellSize - pad*2);
+            ctx.strokeStyle = '#00ff88';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(cx + pad, cy + pad, this.cellSize - pad*2, this.cellSize - pad*2);
+            // Draw placed part
+            if (slot.part) {
+              ctx.save();
+              ctx.translate(cx + this.cellSize/2, cy + this.cellSize/2);
+              ctx.rotate(slot.part.angle * Math.PI / 180);
+              ctx.fillStyle = slot.part.color;
+              ctx.beginPath();
+              ctx.roundRect(-10, -10, 20, 20, 3);
+              ctx.fill();
+              ctx.fillStyle = '#000';
+              ctx.font = 'bold 14px Arial';
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              ctx.fillText(slot.part.symbol, 0, 1);
+              ctx.restore();
+            }
+          } else {
+            // Empty slot
+            ctx.fillStyle = '#001122';
+            ctx.fillRect(cx + pad, cy + pad, this.cellSize - pad*2, this.cellSize - pad*2);
+            ctx.strokeStyle = '#00ffff8';
+            ctx.lineWidth = 1;
+            ctx.setLineDash([4, 4]);
+            ctx.strokeRect(cx + pad, cy + pad, this.cellSize - pad*2, this.cellSize - pad*2);
+            ctx.setLineDash([]);
+            // Required type symbol
+            ctx.fillStyle = CONFIG.PART_COLORS[slot.type];
+            ctx.font = 'bold 16px Arial';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(CONFIG.PART_SYMBOLS[slot.type], cx + this.cellSize/2, cy + this.cellSize/2 - 4);
+            // Orientation indicator
+            ctx.save();
+            ctx.translate(cx + this.cellSize/2, cy + this.cellSize/2 + 8);
+            ctx.rotate(slot.orientation * Math.PI / 180);
+            ctx.strokeStyle = '#00ffff6';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.moveTo(0, -6);
+            ctx.lineTo(0, -10);
+            ctx.stroke();
+            ctx.restore();
+          }
+        });
+      }
+    }
+
+    // ===== GAME =====
+    class Game {
+      constructor() {
+        this.canvas = document.getElementById('gameCanvas');
+        this.ctx = this.canvas.getContext('2d');
+        this.resize();
+        window.addEventListener('resize', () => this.resize());
+        
+        this.sound = new SoundManager();
+        this.starfield = new Starfield(CONFIG.LOGICAL_W, CONFIG.LOGICAL_H);
+        this.builder = new Builder(CONFIG.LOGICAL_W / 2, CONFIG.LOGICAL_H / 2 + 150);
+        this.blueprint = new Blueprint();
+        this.parts = [];
+        this.spawnParts();
+        
+        this.timer = 0;
+        this.running = true;
+        this.launching = false;
+        this.launchTimer = 0;
+        this.message = '';
+        this.messageTimer = 0;
+        
+        this.highScore = parseFloat(localStorage.getItem('starshipHighScore')) || null;
+        this.updateHighScoreDisplay();
+        
+        this.lastTime = 0;
+        this.accumulator = 0;
+        
+        this.setupInput();
+        requestAnimationFrame(t => this.gameLoop(t));
+      }
+      resize() {
+        const scale = Math.min(window.innerWidth / CONFIG.LOGICAL_W, window.innerHeight / CONFIG.LOGICAL_H) * 0.98;
+        this.canvas.style.width = `${CONFIG.LOGICAL_W * scale}px`;
+        this.canvas.style.height = `${CONFIG.LOGICAL_H * scale}px`;
+        // Handle devicePixelRatio
+        const dpr = window.devicePixelRatio || 1;
+        this.canvas.width = CONFIG.LOGICAL_W * dpr;
+        this.canvas.height = CONFIG.LOGICAL_H * dpr;
+        this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      setupInput() {
+        const keydown = (e) => {
+          if (e.repeat) return;
+          switch (e.code) {
+            case 'KeyW': case 'ArrowUp': this.builder.input.up = true; break;
+            case 'KeyS': case 'ArrowDown': this.builder.input.down = true; break;
+            case 'KeyA': case 'ArrowLeft': this.builder.input.left = true; break;
+            case 'KeyD': case 'ArrowRight': this.builder.input.right = true; break;
+            case 'KeyQ': this.builder.rotate(-1); this.sound.tick(); break;
+            case 'KeyE': this.builder.rotate(1); this.sound.tick(); break;
+            case 'KeyF': this.handlePickupDrop(); break;
+            case 'KeyP': this.handlePlace(); break;
+          }
+        };
+        const keyup = (e) => {
+          switch (e.code) {
+            case 'KeyW': case 'ArrowUp': this.builder.input.up = false; break;
+            case 'KeyS': case 'ArrowDown': this.builder.input.down = false; break;
+            case 'KeyA': case 'ArrowLeft': this.builder.input.left = false; break;
+            case 'KeyD': case 'ArrowRight': this.builder.input.right = false; break;
+          }
+        };
+        window.addEventListener('keydown', keydown);
+        window.addEventListener('keyup', keyup);
+        // Touch/mouse for mobile - simple tap to interact
+        this.canvas.addEventListener('click', (e) => {
+          this.sound.resume();
+          const rect = this.canvas.getBoundingClientRect();
+          const scale = rect.width / CONFIG.LOGICAL_W;
+          const x = (e.clientX - rect.left) / scale;
+          const y = (e.clientY - rect.top) / scale;
+          // Not used for movement, just for audio unlock
+        });
+      }
+      spawnParts() {
+        const types = CONFIG.PART_TYPES;
+        const occupied = [];
+        const blueprintRect = {
+          x: this.blueprint.originX,
+          y: this.blueprint.originY,
+          w: this.blueprint.cols * this.blueprint.cellSize,
+          h: this.blueprint.rows * this.blueprint.cellSize
+        };
+        
+        for (let i = 0; i < 40; i++) {
+          let x, y, attempts = 0;
+          do {
+            x = randInt(32, CONFIG.LOGICAL_W - 32);
+            y = randInt(32, CONFIG.LOGICAL_H - 32);
+            attempts++;
+          } while (attempts < 100 && (
+            (x > blueprintRect.x && x < blueprintRect.x + blueprintRect.w &&
+             y > blueprintRect.y && y < blueprintRect.y + blueprintRect.h) ||
+            occupied.some(p => dist2(x, y, p.x, p.y) < 2500)
+          ));
+          const type = randChoice(types);
+          const part = new Part(type, x, y);
+          this.parts.push(part);
+          occupied.push({x, y});
+        }
+      }
+      handlePickupDrop() {
+        if (this.builder.carrying) {
+          // Drop
+          this.builder.carrying.picked = false;
+          this.builder.carrying.x = this.builder.x;
+          this.builder.carrying.y = this.builder.y;
+          this.builder.carrying = null;
+          this.sound.drop();
+        } else {
+          // Pickup nearest
+          let nearest = null;
+          let nearestDist = CONFIG.PICKUP_RANGE * CONFIG.PICKUP_RANGE;
+          this.parts.forEach(part => {
+            if (part.picked) return;
+            const d2 = dist2(this.builder.x, this.builder.y, part.x, part.y);
+            if (d2 < nearestDist) {
+              nearestDist = d2;
+              nearest = part;
+            }
+          });
+          if (nearest) {
+            nearest.picked = true;
+            this.builder.carrying = nearest;
+            this.sound.pickup();
+          } else {
+            this.showMessage('No part in range!');
+            this.sound.error();
+          }
+        }
+      }
+      handlePlace() {
+        if (!this.builder.carrying) {
+          this.showMessage('Nothing to place!');
+          this.sound.error();
+          return;
+        }
+        const part = this.builder.carrying;
+        if (this.blueprint.tryPlace(part)) {
+          this.builder.carrying = null;
+          this.sound.place();
+          this.showMessage(`Placed ${part.type}!`);
+          if (this.blueprint.isComplete()) {
+            this.startLaunch();
+          }
+        } else {
+          this.showMessage('Wrong part or orientation!');
+          this.sound.error();
+        }
+      }
+      startLaunch() {
+        this.running = false;
+        this.launching = true;
+        this.launchTimer = 0;
+        this.sound.launch();
+        this.showMessage('LAUNCH SEQUENCE INITIATED!');
+      }
+      showMessage(text) {
+        this.message = text;
+        this.messageTimer = 2;
+        const el = document.getElementById('message');
+        el.textContent = text;
+        el.classList.add('show');
+        setTimeout(() => el.classList.remove('show'), 2000);
+      }
+      updateHighScoreDisplay() {
+        const el = document.getElementById('highscore');
+        if (this.highScore) {
+          const m = Math.floor(this.highScore / 60);
+          const s = (this.highScore % 60).toFixed(2).padStart(5, '0');
+          el.textContent = `Best: ${m}:${s}`;
+        } else {
+          el.textContent = 'Best: --:--.--';
+        }
+      }
+      gameLoop(time) {
+        const dt = Math.min((time - this.lastTime) / 1000, CONFIG.MAX_DT);
+        this.lastTime = time;
+        this.accumulator += dt;
+        
+        while (this.accumulator >= CONFIG.FIXED_DT) {
+          this.fixedUpdate(CONFIG.FIXED_DT);
+          this.accumulator -= CONFIG.FIXED_DT;
+        }
+        
+        this.render();
+        requestAnimationFrame(t => this.gameLoop(t));
+      }
+      fixedUpdate(dt) {
+        this.starfield.update(dt, 0, 0);
+        
+        if (this.running) {
+          this.builder.update(dt);
+          // Update carried part position
+          if (this.builder.carrying) {
+            this.builder.carrying.x = this.builder.x;
+            this.builder.carrying.y = this.builder.y;
+          }
+          this.timer += dt;
+          this.updateTimerDisplay();
+        }
+        
+        if (this.launching) {
+          this.launchTimer += dt;
+          if (this.launchTimer > 5) {
+            // Save high score
+            if (!this.highScore || this.timer < this.highScore) {
+              this.highScore = this.timer;
+              localStorage.setItem('starshipHighScore', this.timer.toString());
+              this.updateHighScoreDisplay();
+            }
+            this.showMessage('SHIP LAUNCHED! Press F5 to restart');
+            this.launching = false;
+          }
+        }
+        
+        if (this.messageTimer > 0) this.messageTimer -= dt;
+      }
+      updateTimerDisplay() {
+        const m = Math.floor(this.timer / 60);
+        const s = (this.timer % 60).toFixed(2).padStart(5, '0');
+        document.getElementById('timer').textContent = `${m}:${s}`;
+        document.getElementById('progress').textContent = `Progress: ${this.blueprint.filled}/${this.blueprint.slots.length}`;
+      }
+      render() {
+        const ctx = this.ctx;
+        // Clear
+        ctx.fillStyle = '#0a0a12';
+        ctx.fillRect(0, 0, CONFIG.LOGICAL_W, CONFIG.LOGICAL_H);
+
+        this.starfield.draw(ctx);
+        this.blueprint.draw(ctx);
+
+        // Draw unpicked parts
+        this.parts.forEach(part => part.draw(ctx));
+
+        this.builder.draw(ctx);
+
+        // Launch effects
+        if (this.launching) {
+          const progress = this.launchTimer / 5;
+          ctx.save();
+          ctx.translate(CONFIG.LOGICAL_W/2, CONFIG.LOGICAL_H/2);
+          // Expanding ring
+          ctx.strokeStyle = `rgba(255, 204, 0, ${1 - progress})`;
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.arc(0, 0, progress * 500, 0, Math.PI * 2);
+          ctx.stroke();
+          // Particles
+          for (let i = 0; i < 30; i++) {
+            const angle = (i / 30) * Math.PI * 2 + this.launchTimer * 2;
+            const radius = progress * 300 + Math.sin(this.launchTimer * 10 + i) * 20;
+            ctx.fillStyle = `rgba(255, ${200 - progress*200}, 0, ${1 - progress})`;
+            ctx.beginPath();
+            ctx.arc(Math.cos(angle) * radius, Math.sin(angle) * radius, 3 * (1 - progress), 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+
+      }
+    }
+
+    // Start game
+    new Game();
+
+  </script>
+</body>
+</html>
